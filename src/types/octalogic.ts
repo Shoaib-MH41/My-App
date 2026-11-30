@@ -65,6 +65,9 @@ export interface DictionaryEntry {
   aliases?: string[];
   category: SemanticCategory;
   isCustom?: boolean;
+  semanticType?: SemanticType;
+  propertyUr?: string;
+  propertyEn?: string;
 }
 
 export interface TokenStreamItem {
@@ -81,6 +84,7 @@ export interface MatchedToken {
   raw: string;
   normalized: string;
   entry?: DictionaryEntry;
+  semantic?: SemanticProfile;
   bits: string;
   mask: number;
   stage: ClauseStage;
@@ -210,6 +214,77 @@ export interface VerificationReport {
   balanceEquation: string;
 }
 
+export type SemanticType = 'container' | 'force' | 'medium' | 'process' | 'state';
+
+export type SemanticDomain =
+  | 'thermal'
+  | 'mechanical'
+  | 'social'
+  | 'emotional'
+  | 'fluid'
+  | 'optical'
+  | 'economic'
+  | 'biological'
+  | 'logical'
+  | 'general';
+
+export interface SemanticProfile {
+  type: SemanticType;
+  domain: SemanticDomain;
+  propertyUr: string;
+  propertyEn: string;
+  pronounUr: string;
+  pronounEn: string;
+  internalMediumUr?: string;
+  internalMediumEn?: string;
+  practicalCounterUr?: string;
+  practicalCounterEn?: string;
+}
+
+export interface WovenLawBadge {
+  lawId: number;
+  binary: string;
+  shortUr: string;
+  shortEn: string;
+}
+
+export interface WovenNarrativeStage {
+  index: number;
+  stage: ClauseStage | 'equilibrium' | 'emergent';
+  transitionUr: string;
+  transitionEn: string;
+  headingUr: string;
+  headingEn: string;
+  paragraphUr: string;
+  paragraphEn: string;
+  laws: WovenLawBadge[];
+}
+
+export interface WovenSolutionItem {
+  lawId: number;
+  lawShortUr: string;
+  lawShortEn: string;
+  binary: string;
+  actionUr: string;
+  actionEn: string;
+}
+
+export interface NarrativeWeave {
+  stages: WovenNarrativeStage[];
+  practicalHeadlineUr: string;
+  practicalHeadlineEn: string;
+  practicalSolutions: WovenSolutionItem[];
+  leadSummaryUr: string;
+  leadSummaryEn: string;
+  detectedContext: {
+    forceWord?: string;
+    containerWord?: string;
+    mediumWord?: string;
+    processWord?: string;
+    domain: SemanticDomain;
+  };
+}
+
 export interface AnalysisResult {
   mode: AnalysisMode;
   inputText: string;
@@ -226,6 +301,7 @@ export interface AnalysisResult {
   bitwiseTrace: BitwiseTraceStep[];
   matchedTokens: MatchedToken[];
   inferenceChain: InferenceStep[];
+  narrative: NarrativeWeave;
   oppositions: OppositionResolution[];
   emergent: EmergentCollective;
   counterBalance: CounterBalanceSolution;

@@ -15,6 +15,7 @@ import {
   maskToBits,
   toggleBitInMask,
 } from '../engine/laws';
+import { getSemanticTypeLabel } from '../engine/semanticProfiles';
 import { OctaCircuitDiagram } from './OctaCircuitDiagram';
 import type {
   AnalysisResult,
@@ -44,7 +45,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
   onApplyCounterBalance,
   onConfirmUnknownWord,
 }) => {
-  // Local editable state for unknown word 'x' deductions before confirmation
+  const [chainView, setChainView] = useState<'narrative' | 'bitwise'>('narrative');
   const [draftBits, setDraftBits] = useState<Record<string, number>>({});
   const [draftTranslations, setDraftTranslations] = useState<Record<string, string>>({});
 
@@ -94,7 +95,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Row 1: Card 1 (Signal & Circuit) + Card 2 (Step-by-Step Inference Chain) */}
+      {/* Row 1: Card 1 (Signal & Semantic Tokens) + Card 2 (Natural Narrative & Logic Chain) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* CARD 1: Active 8-Bit Binary Signal & Scale/Polarity */}
         <article className="circuit-panel rounded-xl p-5 sm:p-6 lg:col-span-5 flex flex-col justify-between">
@@ -123,7 +124,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
               />
             </div>
 
-            {/* Scale & Polarity Key-Value Telemetry (Clean unboxed metadata) */}
+            {/* Scale & Polarity Telemetry (Clean unboxed text) */}
             <div className="grid grid-cols-2 gap-4 pt-4 border-t border-slate-800/80">
               <div>
                 <div className="text-xs text-slate-500">
@@ -131,9 +132,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                 </div>
                 <div
                   className={`mt-1 text-sm font-semibold ${
-                    result.scale === 'macro'
-                      ? 'text-cyan-300'
-                      : 'text-slate-200'
+                    result.scale === 'macro' ? 'text-cyan-300' : 'text-slate-200'
                   }`}
                 >
                   {scaleLabel}
@@ -167,13 +166,13 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
             </div>
           </div>
 
-          {/* Matched Root Tokens & Step 3 Bitwise Trace */}
+          {/* Matched Root Tokens with Semantic Types & Bitwise Operators */}
           {rootTokens.length > 0 && (
             <div className="mt-5 pt-4 border-t border-slate-800/80">
               <div className="text-xs text-slate-400 mb-2.5">
                 {lang === 'ur'
-                  ? 'شناخت شدہ الفاظ اور بٹ وائز ترکیب (Step 2 & 3: OR / XOR / NOT)'
-                  : 'Matched Roots & Bitwise Combination (Step 2 & 3: OR / XOR / NOT)'}
+                  ? 'شناخت شدہ الفاظ، معنوی اوصاف اور بٹ وائز ترکیب'
+                  : 'Matched Roots, Semantic Roles & Bitwise Trace'}
               </div>
               <div className="divide-y divide-slate-800/70">
                 {rootTokens.map((tok, i) => (
@@ -181,29 +180,18 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                     key={`${tok.normalized}-${i}`}
                     className="py-2 flex items-center justify-between gap-3 text-xs"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-semibold text-slate-100 truncate">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                      <span className="font-semibold text-slate-100">
                         {tok.raw}
                       </span>
-                      {tok.entry?.root && tok.entry.root !== tok.raw && (
-                        <span className="text-slate-500 truncate">
-                          ({tok.entry.root})
-                        </span>
+                      {tok.semantic && (
+                        <>
+                          <span aria-hidden="true" className="text-slate-700">·</span>
+                          <span className="text-slate-400">
+                            {getSemanticTypeLabel(tok.semantic.type, lang)}
+                          </span>
+                        </>
                       )}
-                      <span aria-hidden="true" className="text-slate-700">·</span>
-                      <span className="text-slate-400 truncate">
-                        {tok.stage === 'cause'
-                          ? lang === 'ur'
-                            ? 'سبب'
-                            : 'Cause'
-                          : tok.stage === 'mechanism'
-                          ? lang === 'ur'
-                            ? 'طریقہ'
-                            : 'Mech'
-                          : lang === 'ur'
-                          ? 'نتیجہ'
-                          : 'Effect'}
-                      </span>
                       {tok.operatorApplied && i > 0 && (
                         <>
                           <span aria-hidden="true" className="text-slate-700">·</span>
@@ -232,21 +220,47 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
           )}
         </article>
 
-        {/* CARD 2: Step-by-Step Inference Chain (Cause -> Mechanism -> Effect) */}
+        {/* CARD 2: Natural Narrative Explanation & Logic Proof (Clean Separation of Story & Bits) */}
         <article className="circuit-panel rounded-xl p-5 sm:p-6 lg:col-span-7 flex flex-col">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-800/80">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
             <h3 className="text-base font-semibold text-slate-100">
               {lang === 'ur'
-                ? '2. مرحلہ وار استدلالی زنجیر (Rule A: سبب ← طریقۂ کار ← نتیجہ)'
-                : '2. Step-by-Step Inference Chain (Cause -> Mechanism -> Effect)'}
+                ? '2. منطقی وضاحت اور استدلالی تسلسل'
+                : '2. Natural Explanation & Inference Chain'}
             </h3>
-            <span className="text-xs text-slate-400 font-mono tabular-nums">
-              {result.inferenceChain.length}{' '}
-              {lang === 'ur' ? 'مراحل' : 'Steps'}
-            </span>
+
+            {/* Interactive View Switch: Fluid Narrative vs Raw Bitwise Chain */}
+            <div
+              className="inline-flex items-center p-0.5 bg-[#070B12] border border-slate-800 rounded-lg"
+              role="group"
+              aria-label={lang === 'ur' ? 'اندازِ بیان منتخب کریں' : 'Select Reasoning View'}
+            >
+              <button
+                type="button"
+                onClick={() => setChainView('narrative')}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  chainView === 'narrative'
+                    ? 'bg-cyan-500/20 text-cyan-200'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lang === 'ur' ? 'سلیس وضاحت' : 'Narrative'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setChainView('bitwise')}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  chainView === 'bitwise'
+                    ? 'bg-cyan-500/20 text-cyan-200'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {lang === 'ur' ? `خام منطق (${result.inferenceChain.length})` : `Bitwise (${result.inferenceChain.length})`}
+              </button>
+            </div>
           </div>
 
-          {/* Stage Mask Strip */}
+          {/* Subtle Stage Bit Register */}
           <div
             dir="ltr"
             className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-400"
@@ -264,53 +278,117 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
             </span>
           </div>
 
-          {/* Inference Steps List */}
-          <div className="mt-4 flex-1 divide-y divide-slate-800/80">
-            {result.inferenceChain.length === 0 ? (
-              <div className="py-10 text-center text-sm text-slate-400">
-                {lang === 'ur'
-                  ? 'تجزیہ شروع کرنے کے لیے اوپر کوئی سوال درج کریں یا سوئچ بورڈ سے قوانین فعال کریں۔'
-                  : 'Enter a statement above or activate law switches to generate the symbolic proof chain.'}
-              </div>
-            ) : (
-              result.inferenceChain.map((step) => (
-                <div key={step.stepNumber} className="py-3.5 first:pt-1">
-                  {step.chainLinkUr && (
-                    <div className="text-[11px] text-cyan-400/85 mb-1">
-                      {lang === 'ur' ? step.chainLinkUr : step.chainLinkEn}
-                    </div>
-                  )}
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <div className="flex items-baseline gap-2.5">
-                      <span className="font-mono tabular-nums text-xs font-bold text-cyan-400">
-                        {String(step.stepNumber).padStart(2, '0')}.
-                      </span>
-                      <h4
-                        className={`text-sm font-semibold ${
-                          step.isEmergent
-                            ? 'text-cyan-300'
-                            : step.isNegated
-                            ? 'text-amber-300'
-                            : 'text-slate-100'
-                        }`}
-                      >
-                        {lang === 'ur' ? step.titleUr : step.titleEn}
-                      </h4>
-                    </div>
-                    <span
-                      dir="ltr"
-                      className="font-mono tabular-nums text-[11px] text-slate-400"
-                    >
-                      {step.symbolicExpr}
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
-                    {lang === 'ur' ? step.detailUr : step.detailEn}
-                  </p>
+          {/* VIEW A: PART 3 FLUID NATURAL LANGUAGE NARRATIVE (Default) */}
+          {chainView === 'narrative' ? (
+            <div className="mt-4 flex-1 divide-y divide-slate-800/80">
+              {result.narrative.stages.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  {lang === 'ur'
+                    ? 'تجزیہ شروع کرنے کے لیے اوپر کوئی سوال درج کریں یا سوئچ بورڈ سے قوانین فعال کریں۔'
+                    : 'Enter a statement above or activate law switches to weave the logical explanation.'}
                 </div>
-              ))
-            )}
-          </div>
+              ) : (
+                result.narrative.stages.map((stage) => (
+                  <div key={stage.index} className="py-4 first:pt-1">
+                    {/* Header Row: Story Heading on reading side + Subtle 8-bit Law codes on far side */}
+                    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="font-mono tabular-nums text-xs font-bold text-cyan-400">
+                          {String(stage.index).padStart(2, '0')}.
+                        </span>
+                        <h4
+                          className={`text-sm sm:text-base font-semibold ${
+                            stage.stage === 'emergent'
+                              ? 'text-cyan-300'
+                              : stage.stage === 'equilibrium'
+                              ? 'text-amber-300'
+                              : 'text-slate-100'
+                          }`}
+                        >
+                          {lang === 'ur' ? stage.headingUr : stage.headingEn}
+                        </h4>
+                      </div>
+
+                      {/* Subtle separated 8-bit logic codes (unboxed clean monospace) */}
+                      <div
+                        dir="ltr"
+                        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono tabular-nums text-[11px] text-slate-400 shrink-0"
+                      >
+                        {stage.laws.map((lb) => (
+                          <span key={lb.lawId} title={`${lb.shortEn} (${lb.shortUr})`}>
+                            <span className="text-cyan-400/90">L{lb.lawId}</span>
+                            <span className="text-slate-600">[{lb.binary}]</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Natural, unquoted narrative paragraph with smooth transition lead-in */}
+                    <p
+                      className={`mt-2 text-slate-200 ${
+                        lang === 'ur'
+                          ? 'text-[15px] leading-[1.95]'
+                          : 'text-sm sm:text-[15px] leading-relaxed'
+                      }`}
+                    >
+                      <span className="text-cyan-300/90 font-medium">
+                        {lang === 'ur' ? `${stage.transitionUr}، ` : `${stage.transitionEn}, `}
+                      </span>
+                      {lang === 'ur' ? stage.paragraphUr : stage.paragraphEn}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          ) : (
+            /* VIEW B: PART 2 RAW BITWISE INFERENCE CHAIN */
+            <div className="mt-4 flex-1 divide-y divide-slate-800/80">
+              {result.inferenceChain.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400">
+                  {lang === 'ur'
+                    ? 'کوئی فعال قانون موجود نہیں۔'
+                    : 'No active laws in the bitwise register.'}
+                </div>
+              ) : (
+                result.inferenceChain.map((step) => (
+                  <div key={step.stepNumber} className="py-3.5 first:pt-1">
+                    {step.chainLinkUr && (
+                      <div className="text-[11px] text-cyan-400/85 mb-1">
+                        {lang === 'ur' ? step.chainLinkUr : step.chainLinkEn}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="font-mono tabular-nums text-xs font-bold text-cyan-400">
+                          {String(step.stepNumber).padStart(2, '0')}.
+                        </span>
+                        <h4
+                          className={`text-sm font-semibold ${
+                            step.isEmergent
+                              ? 'text-cyan-300'
+                              : step.isNegated
+                              ? 'text-amber-300'
+                              : 'text-slate-100'
+                          }`}
+                        >
+                          {lang === 'ur' ? step.titleUr : step.titleEn}
+                        </h4>
+                      </div>
+                      <span
+                        dir="ltr"
+                        className="font-mono tabular-nums text-[11px] text-slate-400"
+                      >
+                        {step.symbolicExpr}
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-sm text-slate-300 leading-relaxed">
+                      {lang === 'ur' ? step.detailUr : step.detailEn}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
 
           {/* Rule B: Opposition & Equilibrium Resolution Block */}
           {result.oppositions.length > 0 && (
@@ -363,7 +441,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
         </article>
       </div>
 
-      {/* CARD 3: Final Equation, Verification Verdict & Logical Counter-Balance Solution (=) */}
+      {/* CARD 3: Final Equation, Verification Verdict & Object-Specific Practical Counter-Balance (=) */}
       <article className="circuit-panel rounded-xl p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-800/80">
           <div>
@@ -373,8 +451,8 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                   ? '3. توازن کی جانچ اور حتمی مساوات (Verify Mode =)'
                   : '3. Equilibrium Verification & Final Equation (=)'
                 : lang === 'ur'
-                ? '3. حتمی مساوات اور منطقی حل (Final Equation & Counter-Balance =)'
-                : '3. Final Equation & Complementary Logical Solution (=)'}
+                ? '3. حتمی مساوات اور عملی منطقی حل (Counter-Balance =)'
+                : '3. Final Equation & Practical Counter-Balance Solution (=)'}
             </h3>
             <p className="mt-0.5 text-xs text-slate-400">
               {lang === 'ur' ? result.summaryUr : result.summaryEn}
@@ -461,7 +539,47 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
           </div>
         )}
 
-        {/* Symbolic Bitwise Equation Bar */}
+        {/* Practical Object-Specific Counter-Balance Solutions */}
+        <div className="mt-4 space-y-3">
+          <div className="text-sm sm:text-base font-semibold text-amber-300">
+            {lang === 'ur'
+              ? result.narrative.practicalHeadlineUr
+              : result.narrative.practicalHeadlineEn}
+          </div>
+
+          <div className="divide-y divide-slate-800/75">
+            {result.narrative.practicalSolutions.map((sol, idx) => (
+              <div
+                key={`${sol.lawId}-${idx}`}
+                className="py-3 first:pt-1 flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between"
+              >
+                <p
+                  className={`text-slate-200 flex-1 ${
+                    lang === 'ur'
+                      ? 'text-[15px] leading-[1.9]'
+                      : 'text-sm leading-relaxed'
+                  }`}
+                >
+                  <span className="font-mono tabular-nums text-xs text-amber-400 me-2">
+                    {idx + 1}.
+                  </span>
+                  {lang === 'ur' ? sol.actionUr : sol.actionEn}
+                </p>
+                <span
+                  dir="ltr"
+                  className="font-mono tabular-nums text-[11px] text-slate-400 shrink-0 sm:ms-4"
+                >
+                  <span className="text-amber-400/90">
+                    L{sol.lawId}:{lang === 'ur' ? sol.lawShortUr : sol.lawShortEn}
+                  </span>{' '}
+                  <span className="text-slate-600">[{sol.binary}]</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Symbolic Bitwise Equation Footer */}
         <div
           dir="ltr"
           className="mt-4 bg-[#070B12] border border-slate-800 rounded-lg px-4 py-3 font-mono tabular-nums text-xs sm:text-sm text-cyan-300 overflow-x-auto"
@@ -470,28 +588,6 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
           <div className="text-amber-300/90 mt-1 text-xs">
             {result.counterBalance.balancedEquation}
           </div>
-        </div>
-
-        {/* Counter-Balance Strategy Breakdown */}
-        <div className="mt-4 space-y-2.5">
-          <div className="text-sm font-semibold text-amber-300">
-            {lang === 'ur'
-              ? result.counterBalance.headlineUr
-              : result.counterBalance.headlineEn}
-          </div>
-          <ul className="space-y-2 text-sm text-slate-300 leading-relaxed">
-            {(lang === 'ur'
-              ? result.counterBalance.strategyStepsUr
-              : result.counterBalance.strategyStepsEn
-            ).map((step, idx) => (
-              <li key={idx} className="flex items-baseline gap-2.5">
-                <span className="font-mono text-xs text-amber-400 shrink-0">
-                  {idx + 1}.
-                </span>
-                <span>{step}</span>
-              </li>
-            ))}
-          </ul>
         </div>
       </article>
 
@@ -527,7 +623,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex flex-wrap items-baseline gap-2">
                       <span className="text-base font-bold text-slate-100">
-                        x = &ldquo;{u.word}&rdquo;
+                        x = {u.word}
                       </span>
                       <span aria-hidden="true" className="text-slate-700">·</span>
                       <span dir="ltr" className="font-mono text-xs text-cyan-300">

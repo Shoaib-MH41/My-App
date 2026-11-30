@@ -18,12 +18,14 @@ import {
   maskToBits,
   toggleBitInMask,
 } from '../engine/laws';
+import { getSemanticTypeLabel } from '../engine/semanticProfiles';
 import type {
   ClauseStage,
   DictionaryEntry,
   Language,
   LawIndex,
   SemanticCategory,
+  SemanticType,
 } from '../types/octalogic';
 
 interface DictionaryManagerProps {
@@ -59,6 +61,8 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
   const [newEnglish, setNewEnglish] = useState('');
   const [newCategory, setNewCategory] = useState<SemanticCategory>('custom');
   const [newRole, setNewRole] = useState<ClauseStage | 'neutral'>('neutral');
+  const [newSemanticType, setNewSemanticType] = useState<SemanticType>('force');
+  const [newPropertyUr, setNewPropertyUr] = useState('');
   const [newMask, setNewMask] = useState<number>(0b01000000);
 
   // Inline Edit State
@@ -119,12 +123,16 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
       translation: engTrim,
       aliases: aliases.length > 0 ? aliases : undefined,
       category: newCategory,
+      semanticType: newSemanticType,
+      propertyUr: newPropertyUr.trim() || undefined,
       isCustom: true,
     });
     setNewWord('');
     setNewRoot('');
     setNewAliases('');
     setNewEnglish('');
+    setNewPropertyUr('');
+    setNewSemanticType('force');
     setNewMask(0b01000000);
     setNewRole('neutral');
     setNewCategory('custom');
@@ -347,17 +355,41 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
               </select>
             </div>
 
-            <input
-              type="text"
-              value={newAliases}
-              onChange={(e) => setNewAliases(e.target.value)}
-              placeholder={
-                lang === 'ur'
-                  ? 'اختیاری مترادفات (کوما سے الگ کریں)'
-                  : 'Optional aliases / inflections (comma-separated)'
-              }
-              className="w-full bg-[#0D1420] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500/70"
-            />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <select
+                value={newSemanticType}
+                onChange={(e) => setNewSemanticType(e.target.value as SemanticType)}
+                className="bg-[#0D1420] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-cyan-500/70"
+              >
+                <option value="force">{lang === 'ur' ? 'وصف: محرک قوت (Force)' : 'Semantic Type: Force'}</option>
+                <option value="container">{lang === 'ur' ? 'وصف: ظرف / ڈھانچہ (Container)' : 'Semantic Type: Container'}</option>
+                <option value="medium">{lang === 'ur' ? 'وصف: واسطہ (Medium)' : 'Semantic Type: Medium'}</option>
+                <option value="process">{lang === 'ur' ? 'وصف: عمل (Process)' : 'Semantic Type: Process'}</option>
+                <option value="state">{lang === 'ur' ? 'وصف: کیفیت (State)' : 'Semantic Type: State'}</option>
+              </select>
+              <input
+                type="text"
+                value={newPropertyUr}
+                onChange={(e) => setNewPropertyUr(e.target.value)}
+                placeholder={
+                  lang === 'ur'
+                    ? 'معنوی خصوصیت (مثلاً: بند لچکدار خول جس میں ہوا بھری ہو)'
+                    : 'Semantic property description (optional)'
+                }
+                className="bg-[#0D1420] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500/70"
+              />
+              <input
+                type="text"
+                value={newAliases}
+                onChange={(e) => setNewAliases(e.target.value)}
+                placeholder={
+                  lang === 'ur'
+                    ? 'اختیاری مترادفات (کوما سے الگ)'
+                    : 'Optional aliases (comma-separated)'
+                }
+                className="bg-[#0D1420] border border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500/70"
+              />
+            </div>
 
             {/* 8-Bit Law Toggle Grid */}
             <div>
@@ -593,13 +625,26 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
                           />
                         ) : (
                           <div>
-                            <div className="text-slate-200">{entry.english}</div>
-                            <div className="text-[11px] text-slate-500">
+                            <div className="text-slate-200">
+                              {entry.english}
+                              {entry.semanticType && (
+                                <span className="text-[11px] text-cyan-400/80 ms-2">
+                                  · {getSemanticTypeLabel(entry.semanticType, lang)}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 truncate max-w-[260px]" title={lang === 'ur' ? entry.propertyUr : entry.propertyEn}>
                               {catMeta
                                 ? lang === 'ur'
                                   ? catMeta.labelUr
                                   : catMeta.labelEn
                                 : entry.category}
+                              {entry.propertyUr && (
+                                <>
+                                  {' · '}
+                                  {lang === 'ur' ? entry.propertyUr : entry.propertyEn}
+                                </>
+                              )}
                             </div>
                           </div>
                         )}

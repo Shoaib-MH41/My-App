@@ -1,4 +1,5 @@
 import rawDictionaryJson from '../data/rootDictionary.json';
+import { resolveSemanticProfile } from './semanticProfiles';
 import type {
   DictionaryEntry,
   RawDictionaryRecord,
@@ -27,7 +28,7 @@ export const SEMANTIC_CATEGORIES: Array<{
 
 function hydrateRecord(rec: RawDictionaryRecord): DictionaryEntry {
   const sig = rec.signature.replace(/[^01]/g, '').padStart(8, '0').slice(0, 8);
-  return {
+  const base: DictionaryEntry = {
     id: rec.id,
     word: rec.word,
     root: rec.root || rec.word,
@@ -40,6 +41,13 @@ function hydrateRecord(rec: RawDictionaryRecord): DictionaryEntry {
     aliases: rec.aliases,
     category: rec.category,
     isCustom: false,
+  };
+  const profile = resolveSemanticProfile(base);
+  return {
+    ...base,
+    semanticType: profile.type,
+    propertyUr: profile.propertyUr,
+    propertyEn: profile.propertyEn,
   };
 }
 
@@ -179,7 +187,7 @@ export function normalizeEntry(raw: Partial<DictionaryEntry>): DictionaryEntry {
   const role = raw.role || raw.roleHint || 'neutral';
   const word = (raw.word || '').trim();
   const english = (raw.english || raw.translation || word).trim();
-  return {
+  const entry: DictionaryEntry = {
     id: raw.id || `entry-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     word,
     root: (raw.root || word).trim(),
@@ -192,6 +200,16 @@ export function normalizeEntry(raw: Partial<DictionaryEntry>): DictionaryEntry {
     aliases: raw.aliases,
     category: (raw.category as SemanticCategory) || (raw.isCustom ? 'custom' : 'logic'),
     isCustom: Boolean(raw.isCustom),
+    semanticType: raw.semanticType,
+    propertyUr: raw.propertyUr,
+    propertyEn: raw.propertyEn,
+  };
+  const profile = resolveSemanticProfile(entry);
+  return {
+    ...entry,
+    semanticType: entry.semanticType || profile.type,
+    propertyUr: entry.propertyUr || profile.propertyUr,
+    propertyEn: entry.propertyEn || profile.propertyEn,
   };
 }
 

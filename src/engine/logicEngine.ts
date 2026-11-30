@@ -18,6 +18,8 @@ import {
   isBitActive,
   maskToBits,
 } from './laws';
+import { weaveNaturalNarrative } from './languageWeaver';
+import { resolveSemanticProfile } from './semanticProfiles';
 import type {
   AnalysisMode,
   AnalysisResult,
@@ -310,6 +312,7 @@ export function lookupAndMorphology(
         raw: tok.raw,
         normalized: norm,
         entry,
+        semantic: resolveSemanticProfile(entry),
         bits: sig,
         mask,
         stage,
@@ -1273,6 +1276,9 @@ export function analyzeQuery(
   // STEP 5: Solution / Counter-Balance Generator
   const counterBalance = generateCounterBalance(combined);
 
+  // PART 3: Natural Language & Semantic Weaver
+  const narrative = weaveNaturalNarrative(matchedTokens, combined, counterBalance);
+
   // STEP 6: Verify Mode (when invoked)
   const verification =
     mode === 'verify'
@@ -1292,11 +1298,11 @@ export function analyzeQuery(
   const activeLaws = getActiveLawIndices(combined.activeMask);
   const summaryUr =
     activeLaws.length > 0
-      ? `${activeLaws.length} بنیادی قوانین فعال ہوئے (${combined.activeBits}) — ترتیب: سبب ← طریقۂ کار ← نتیجہ۔`
+      ? narrative.leadSummaryUr
       : 'کوئی معلوم بنیادی لفظ فعال نہیں ہوا؛ براہِ کرم سوال درج کریں یا اوپر سے سوئچ منتخب کریں۔';
   const summaryEn =
     activeLaws.length > 0
-      ? `${activeLaws.length} Fundamental Laws activated (${combined.activeBits}) in chained Cause -> Mechanism -> Effect order.`
+      ? narrative.leadSummaryEn
       : 'No known root words matched; enter a statement or toggle switches manually on the 8-Law Switchboard.';
 
   return {
@@ -1315,6 +1321,7 @@ export function analyzeQuery(
     bitwiseTrace: combined.bitwiseTrace,
     matchedTokens,
     inferenceChain,
+    narrative,
     oppositions: combined.oppositions,
     emergent: combined.emergent,
     counterBalance,
@@ -1410,6 +1417,24 @@ export function analyzeManualMask(mask: number, scale: ScaleLevel = 'meso'): Ana
     });
   }
 
+  const manualCombined: CombinedSignatureState = {
+    activeMask: cleanMask,
+    activeBits,
+    causeMask,
+    mechanismMask,
+    effectMask,
+    scale,
+    scaleTriggers: [],
+    polarity: oppositions.length > 0 ? 'balanced_opposition' : 'positive',
+    negationTriggers: [],
+    oppositions,
+    emergent,
+    bitwiseTrace: [],
+    usedXorAlternative: false,
+  };
+
+  const narrative = weaveNaturalNarrative([], manualCombined, counterBalance);
+
   return {
     mode: 'manual',
     inputText: '',
@@ -1421,11 +1446,12 @@ export function analyzeManualMask(mask: number, scale: ScaleLevel = 'meso'): Ana
     effectMask,
     scale,
     scaleTriggers: [],
-    polarity: oppositions.length > 0 ? 'balanced_opposition' : 'positive',
+    polarity: manualCombined.polarity,
     negationTriggers: [],
     bitwiseTrace: [],
     matchedTokens: [],
     inferenceChain,
+    narrative,
     oppositions,
     emergent,
     counterBalance,
