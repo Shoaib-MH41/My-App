@@ -1,0 +1,6 @@
+{
+  "name": "OctaLogic (Mizan-8)",
+  "description": "Standalone offline-first Pure Symbolic Logic & Reasoning Engine powered by 8 Fundamental Laws of Nature, 8-bit bitwise logic, and formal composition rules with full Urdu RTL and English support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", "Tahoma", system-ui, -apple-system, sans-serif;
+  --font-nastaliq: "Jameel Noori Nastaleeq", "Noto Nastaliq Urdu", "Urdu Typesetting", "Alvi Nastaleeq", "Geeza Pro", serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #070B12;
+    color: #E2E8F0;
+    font-family: var(--font-sans);
+  }
+
+  body {
+    background-color: #070B12;
+    background-image:
+      linear-gradient(to right, rgba(30, 41, 59, 0.22) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(30, 41, 59, 0.22) 1px, transparent 1px);
+    background-size: 32px 32px;
+    min-height: 100vh;
+  }
+}
+
+.font-nastaliq {
+  font-family: var(--font-nastaliq);
+  line-height: 2.15;
+}
+
+.circuit-panel {
+  background-color: #0D1420;
+  border: 1px solid rgba(30, 41, 59, 0.9);
+}
+
+.led-active {
+  box-shadow: 0 0 18px rgba(6, 182, 212, 0.28), inset 0 1px 0 rgba(103, 232, 249, 0.25);
+}
+
+.led-amber {
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.22), inset 0 1px 0 rgba(252, 211, 77, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
