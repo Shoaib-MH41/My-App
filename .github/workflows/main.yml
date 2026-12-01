@@ -31,7 +31,7 @@ jobs:
 
       - name: Install Capacitor & Generate Android Project
         run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "OctaLogic" "com.octalogic.mizan8" --web-dir=dist || true
           rm -rf android
           npx cap add android
