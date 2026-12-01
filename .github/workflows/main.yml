@@ -31,11 +31,12 @@ jobs:
 
       - name: Install Capacitor & Generate Android Project
         run: |
-          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init "OctaLogic" "com.octalogic.mizan8" --web-dir=dist || true
-          rm -rf android
+          npm install --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 typescript@5.6.3
+          rm -rf android capacitor.config.ts capacitor.config.json
+          npx cap init "OctaLogic" "com.octalogic.mizan8" --web-dir=dist
           npx cap add android
           npx cap sync android
+
 
       - name: Build Debug APK with Gradle
         run: |
