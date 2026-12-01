@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Calculator,
   Download,
   Edit3,
   Plus,
@@ -18,6 +19,15 @@ import {
   maskToBits,
   toggleBitInMask,
 } from '../engine/laws';
+import {
+  URDU_LAW_NAMES,
+  URDU_PATTERN_TABLE,
+  computeWordCode,
+  deleteCustomUrduRoot,
+  encodeDictionaryEntry,
+  getAllUrduRoots,
+  registerUrduRoot,
+} from '../engine/numericRootAlgebra';
 import { getSemanticTypeLabel } from '../engine/semanticProfiles';
 import type {
   ClauseStage,
@@ -26,11 +36,15 @@ import type {
   LawIndex,
   SemanticCategory,
   SemanticType,
+  UrduLawDigit,
+  UrduRootEntry,
 } from '../types/octalogic';
 
 interface DictionaryManagerProps {
   dictionary: DictionaryEntry[];
   lang: Language;
+  customUrduRoots: UrduRootEntry[];
+  onCustomUrduRootsChange: (nextRoots: UrduRootEntry[]) => void;
   onAddEntry: (entry: Omit<DictionaryEntry, 'id'>) => void;
   onUpdateEntry: (entry: DictionaryEntry) => void;
   onDeleteEntry: (id: string) => void;
@@ -42,6 +56,8 @@ interface DictionaryManagerProps {
 export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
   dictionary,
   lang,
+  customUrduRoots,
+  onCustomUrduRootsChange,
   onAddEntry,
   onUpdateEntry,
   onDeleteEntry,
@@ -53,6 +69,14 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
   const [categoryFilter, setCategoryFilter] = useState<'all' | SemanticCategory>('all');
   const [lawFilter, setLawFilter] = useState<'all' | LawIndex>('all');
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showRootEditor, setShowRootEditor] = useState(false);
+
+  // Part 6: Urdu Root Editor State
+  const [rootEditorLaw, setRootEditorLaw] = useState<UrduLawDigit>(2);
+  const [rootEditorRootDigit, setRootEditorRootDigit] = useState<number>(7);
+  const [rootEditorSubDigit, setRootEditorSubDigit] = useState<number>(0);
+  const [rootEditorWord, setRootEditorWord] = useState<string>('');
+  const [rootEditorLawFilter, setRootEditorLawFilter] = useState<'all' | UrduLawDigit>('all');
 
   // Add Form State
   const [newWord, setNewWord] = useState('');
@@ -82,6 +106,42 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
     return counts;
   }, [dictionary]);
 
+  const allUrduRoots = useMemo(() => getAllUrduRoots(customUrduRoots), [customUrduRoots]);
+
+  const filteredUrduRoots = useMemo(() => {
+    const base =
+      rootEditorLawFilter === 'all'
+        ? allUrduRoots
+        : allUrduRoots.filter((r) => r.law === rootEditorLawFilter);
+    return [...base].sort(
+      (a, b) =>
+        a.law * 100 + a.root * 10 + a.subRoot - (b.law * 100 + b.root * 10 + b.subRoot)
+    );
+  }, [allUrduRoots, rootEditorLawFilter]);
+
+  const handleSaveNewUrduRoot = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = rootEditorWord.trim();
+    if (!trimmed) return;
+    const nextRoots = registerUrduRoot(
+      rootEditorLaw,
+      rootEditorRootDigit,
+      rootEditorSubDigit,
+      trimmed,
+      customUrduRoots
+    );
+    onCustomUrduRootsChange(nextRoots);
+    const createdCode = computeWordCode(rootEditorLaw, rootEditorRootDigit, rootEditorSubDigit, 1);
+    setStatusMessage(`نیا اردو عددی مادہ "${trimmed}" کوڈ ${createdCode} کے ساتھ محفوظ ہو گیا۔`);
+    setRootEditorWord('');
+  };
+
+  const handleDeleteUrduRoot = (id: string) => {
+    const nextRoots = deleteCustomUrduRoot(id, customUrduRoots);
+    onCustomUrduRootsChange(nextRoots);
+    setStatusMessage('اضافی اردو عددی مادہ حذف کر دیا گیا۔');
+  };
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dictionary.filter((entry) => {
@@ -91,15 +151,17 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
         if (!isBitActive(mask, lawFilter)) return false;
       }
       if (!q) return true;
+      const numericCode = String(encodeDictionaryEntry(entry, customUrduRoots).code);
       return (
         entry.word.toLowerCase().includes(q) ||
         entry.root.toLowerCase().includes(q) ||
         entry.english.toLowerCase().includes(q) ||
         entry.signature.includes(q) ||
+        numericCode.includes(q) ||
         (entry.aliases && entry.aliases.some((a) => a.toLowerCase().includes(q)))
       );
     });
-  }, [dictionary, search, categoryFilter, lawFilter]);
+  }, [dictionary, search, categoryFilter, lawFilter, customUrduRoots]);
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
@@ -247,6 +309,19 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
             >
               <Plus className="w-4 h-4" />
               <span>{lang === 'ur' ? 'نیا لفظ شامل کریں' : 'Add Root Word'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowRootEditor((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer min-h-[40px] ${
+                showRootEditor
+                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                  : 'bg-[#090F1A] border-cyan-500/40 text-cyan-300 hover:bg-cyan-950/30'
+              }`}
+            >
+              <Calculator className="w-3.5 h-3.5" />
+              <span>عددی مادہ ایڈیٹر ({allUrduRoots.length})</span>
             </button>
 
             <button
@@ -518,6 +593,240 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
         </div>
       </div>
 
+      {/* PART 6E.3 — URDU NUMERIC ROOT & PATTERN EDITOR (100% URDU, OFFLINE) */}
+      {showRootEditor && (
+        <div
+          dir="rtl"
+          className="circuit-panel rounded-xl p-5 sm:p-6 border-cyan-500/40 space-y-5"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-800/80">
+            <div>
+              <h3 className="text-base font-semibold text-cyan-200">
+                عددی مادہ اور پیٹرن ایڈیٹر (اردو الجبرا)
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                ہر اردو لفظ 4 ہندسوں کی عددی مساوات ہے: (قانون × 1000) + (مادہ × 100) + (ذیلی × 10) + پیٹرن
+              </p>
+            </div>
+            <span dir="ltr" className="font-mono text-xs text-cyan-300">
+              1001 – 8999 · Unknown: 999x
+            </span>
+          </div>
+
+          {/* Add New Urdu Root Form */}
+          <form
+            onSubmit={handleSaveNewUrduRoot}
+            className="bg-[#070B12] border border-slate-800 rounded-lg p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-200">
+                نیا اردو مادہ تفویض کریں
+              </span>
+              <span dir="ltr" className="font-mono text-xs font-bold text-cyan-300">
+                پیش نظارہ کوڈ: {computeWordCode(rootEditorLaw, rootEditorRootDigit, rootEditorSubDigit, 1)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  قانون (Law 1–8)
+                </label>
+                <select
+                  value={rootEditorLaw}
+                  onChange={(e) =>
+                    setRootEditorLaw(Number(e.target.value) as UrduLawDigit)
+                  }
+                  className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-2 text-xs text-slate-100"
+                >
+                  {([1, 2, 3, 4, 5, 6, 7, 8] as UrduLawDigit[]).map((l) => (
+                    <option key={l} value={l}>
+                      L{l} — {URDU_LAW_NAMES[l]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  مادہ نمبر (Root 0–9)
+                </label>
+                <select
+                  value={rootEditorRootDigit}
+                  onChange={(e) => setRootEditorRootDigit(Number(e.target.value))}
+                  className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-2 text-xs font-mono text-slate-100"
+                >
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
+                    <option key={d} value={d}>
+                      {d} ({rootEditorLaw}
+                      {d}x)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  ذیلی مادہ (SubRoot 0–9)
+                </label>
+                <select
+                  value={rootEditorSubDigit}
+                  onChange={(e) => setRootEditorSubDigit(Number(e.target.value))}
+                  className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-2 text-xs font-mono text-slate-100"
+                >
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
+                    <option key={d} value={d}>
+                      {d} ({rootEditorLaw}
+                      {rootEditorRootDigit}
+                      {d}1)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  اردو لفظ
+                </label>
+                <input
+                  type="text"
+                  value={rootEditorWord}
+                  onChange={(e) => setRootEditorWord(e.target.value)}
+                  placeholder="مثلاً: دھواں، شعلہ"
+                  required
+                  className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-cyan-500/60"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  className="w-full py-2 px-3 rounded bg-cyan-500 text-slate-950 font-semibold text-xs hover:bg-cyan-400 transition-colors cursor-pointer"
+                >
+                  مادہ محفوظ کریں
+                </button>
+              </div>
+            </div>
+          </form>
+
+          {/* Two-Column View: Assigned Root Codes (100–899) & Pattern Codes (1–9) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {/* Assigned Urdu Root Codes */}
+            <div className="lg:col-span-7 bg-[#070B12] border border-slate-800 rounded-lg p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-200">
+                  تفویض شدہ اردو مادہ کوڈز (100–899)
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setRootEditorLawFilter('all')}
+                    className={`px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+                      rootEditorLawFilter === 'all'
+                        ? 'bg-cyan-500/20 text-cyan-200'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    تمام
+                  </button>
+                  {([1, 2, 3, 4, 5, 6, 7, 8] as UrduLawDigit[]).map((l) => (
+                    <button
+                      key={l}
+                      type="button"
+                      onClick={() => setRootEditorLawFilter(l)}
+                      className={`px-1.5 py-0.5 rounded font-mono text-[11px] cursor-pointer ${
+                        rootEditorLawFilter === l
+                          ? 'bg-cyan-500/20 text-cyan-200'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      L{l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/70">
+                {filteredUrduRoots.map((r) => {
+                  const baseCode = r.law * 100 + r.root * 10 + r.subRoot;
+                  const nounCode = computeWordCode(r.law, r.root, r.subRoot, r.defaultPattern ?? 1);
+                  return (
+                    <div
+                      key={r.id}
+                      className="py-2 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          dir="ltr"
+                          className="font-mono tabular-nums font-bold text-cyan-300 shrink-0"
+                        >
+                          {nounCode}
+                        </span>
+                        <span className="font-semibold text-slate-100">{r.word}</span>
+                        <span className="text-[11px] text-slate-500 truncate">
+                          ({URDU_LAW_NAMES[r.law]} · مادہ {baseCode})
+                        </span>
+                        {r.isCustom && (
+                          <span className="text-[10px] text-amber-300">اضافی</span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span dir="ltr" className="font-mono text-[11px] text-slate-400">
+                          [L{r.law}][R:{r.root}][S:{r.subRoot}]
+                        </span>
+                        {r.isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUrduRoot(r.id)}
+                            className="p-1 text-slate-500 hover:text-rose-400 cursor-pointer"
+                            aria-label="حذف کریں"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Pattern Codes Reference (1–9) */}
+            <div className="lg:col-span-5 bg-[#070B12] border border-slate-800 rounded-lg p-4 space-y-3">
+              <div className="text-xs font-semibold text-slate-200">
+                گرامر پیٹرن کوڈز (Pattern 1–9)
+              </div>
+              <div className="divide-y divide-slate-800/70 text-xs">
+                {URDU_PATTERN_TABLE.map((p) => (
+                  <div
+                    key={p.code}
+                    className="py-2 flex items-baseline justify-between gap-2"
+                  >
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        dir="ltr"
+                        className="font-mono font-bold text-cyan-300 w-5 text-center"
+                      >
+                        {p.code}
+                      </span>
+                      <span className="font-semibold text-slate-100">{p.nameUr}</span>
+                      <span className="text-[11px] text-slate-500">({p.cueUr})</span>
+                    </div>
+                    <div className="flex items-baseline gap-1.5 shrink-0">
+                      <span className="text-slate-300">{p.exampleUr}</span>
+                      <span dir="ltr" className="font-mono text-[11px] text-amber-300">
+                        {p.exampleCode}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Dictionary Entries Table */}
       <div className="circuit-panel rounded-xl overflow-hidden">
         <div className="px-4 py-2.5 border-b border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
@@ -568,6 +877,7 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
                     ? editMask
                     : bitsToMask(entry.signature || entry.bits);
                   const catMeta = SEMANTIC_CATEGORIES.find((c) => c.key === entry.category);
+                  const numericTok = encodeDictionaryEntry(entry, customUrduRoots);
 
                   return (
                     <tr key={entry.id} className="hover:bg-slate-900/40 transition-colors">
@@ -590,14 +900,37 @@ export const DictionaryManager: React.FC<DictionaryManagerProps> = ({
                           </div>
                         ) : (
                           <div>
-                            <button
-                              type="button"
-                              onClick={() => onTestWordInEngine(entry.word)}
-                              className="font-semibold text-slate-100 hover:text-cyan-300 transition-colors cursor-pointer text-start"
-                              title={lang === 'ur' ? 'انجن میں آزمائیں' : 'Test in Engine'}
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => onTestWordInEngine(entry.word)}
+                                className="font-semibold text-slate-100 hover:text-cyan-300 transition-colors cursor-pointer text-start"
+                                title={lang === 'ur' ? 'انجن میں آزمائیں' : 'Test in Engine'}
+                              >
+                                {entry.word}
+                              </button>
+                              <span
+                                dir="ltr"
+                                className="font-mono tabular-nums text-xs font-bold text-cyan-300"
+                                title="ساخت کا کوڈ (Structural Code)"
+                              >
+                                {numericTok.structuralCode}
+                              </span>
+                            </div>
+                            <div
+                              dir="ltr"
+                              className="font-mono text-[10px] text-slate-400 mt-0.5 flex flex-wrap items-center gap-1"
                             >
-                              {entry.word}
-                            </button>
+                              <span dir="rtl" className="font-sans text-slate-500">
+                                ساخت:
+                              </span>
+                              <span className="text-cyan-400/90">[L{numericTok.structuralLaw}]</span>
+                              <span>[Root:{numericTok.root}]</span>
+                              <span>[Sub:{numericTok.subRoot}]</span>
+                              <span dir="rtl" className="font-sans text-slate-300">
+                                [{numericTok.patternNameUr}]
+                              </span>
+                            </div>
                             <div className="text-[11px] text-slate-500 mt-0.5">
                               <span>
                                 {lang === 'ur' ? `مادہ: ${entry.root}` : `root: ${entry.root}`}

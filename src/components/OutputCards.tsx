@@ -2,9 +2,15 @@ import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
+  Calculator,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  GitBranch,
   PlusCircle,
+  Repeat,
   ShieldAlert,
+  Sigma,
   Sparkles,
   Wand2,
 } from 'lucide-react';
@@ -15,11 +21,18 @@ import {
   maskToBits,
   toggleBitInMask,
 } from '../engine/laws';
+import { assertNarrativeMatchesPath } from '../engine/languageWeaver';
+import {
+  addWordCodes,
+  decodeWordCode,
+  subtractWordCodes,
+} from '../engine/numericRootAlgebra';
 import { getSemanticTypeLabel } from '../engine/semanticProfiles';
 import { OctaCircuitDiagram } from './OctaCircuitDiagram';
 import type {
   AnalysisResult,
   ClauseStage,
+  ConstraintId,
   Language,
   LawIndex,
   UnknownWordDeduction,
@@ -36,6 +49,7 @@ interface OutputCardsProps {
     translation: string,
     roleHint: ClauseStage | 'neutral'
   ) => void;
+  onApplyUnknownGuess?: (guessWord: string) => void;
 }
 
 export const OutputCards: React.FC<OutputCardsProps> = ({
@@ -44,8 +58,18 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
   onToggleBit,
   onApplyCounterBalance,
   onConfirmUnknownWord,
+  onApplyUnknownGuess,
 }) => {
-  const [chainView, setChainView] = useState<'narrative' | 'bitwise'>('narrative');
+  const [chainView, setChainView] = useState<'narrative' | 'derivation' | 'bitwise'>('narrative');
+  const [showSearchTree, setShowSearchTree] = useState(false);
+  const [showEquationCard, setShowEquationCard] = useState<boolean>(true);
+  const [showNumericCard, setShowNumericCard] = useState<boolean>(true);
+  const [arithLeft, setArithLeft] = useState<string>('پانی');
+  const [arithRight, setArithRight] = useState<string>('مٹی');
+  const [arithOp, setArithOp] = useState<'+' | '-'>('+');
+  const [decodeInput, setDecodeInput] = useState<string>('9001');
+  const [expandedEqLaw, setExpandedEqLaw] = useState<ConstraintId | null>(null);
+  const [customXWord, setCustomXWord] = useState('');
   const [draftBits, setDraftBits] = useState<Record<string, number>>({});
   const [draftTranslations, setDraftTranslations] = useState<Record<string, string>>({});
 
@@ -56,6 +80,27 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
     }
     setDraftBits(nextBits);
   }, [result.unknownDeductions]);
+
+  useEffect(() => {
+    if (!result.constraintSearch && chainView === 'derivation') {
+      setChainView('narrative');
+    }
+  }, [result.constraintSearch, chainView]);
+
+  useEffect(() => {
+    setExpandedEqLaw(null);
+    setCustomXWord('');
+  }, [result.inputText]);
+
+  // Part 4F.4 Strict Runtime Assertion: catch any narrative/path mismatch before rendering
+  const runtimeAssertionError =
+    result.narrative.assertionError ||
+    (result.constraintSearch && result.constraintSearch.violations.length === 0
+      ? assertNarrativeMatchesPath(
+          result.narrative.stages,
+          result.constraintSearch.derivationPath
+        )
+      : null);
 
   const scaleLabel =
     result.scale === 'macro'
@@ -229,7 +274,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                 : '2. Natural Explanation & Inference Chain'}
             </h3>
 
-            {/* Interactive View Switch: Fluid Narrative vs Raw Bitwise Chain */}
+            {/* Interactive View Switch: Fluid Narrative vs Constraint Derivation Proof vs Raw Bitwise Chain */}
             <div
               className="inline-flex items-center p-0.5 bg-[#070B12] border border-slate-800 rounded-lg"
               role="group"
@@ -246,6 +291,21 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
               >
                 {lang === 'ur' ? 'سلیس وضاحت' : 'Narrative'}
               </button>
+              {result.constraintSearch && (
+                <button
+                  type="button"
+                  onClick={() => setChainView('derivation')}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                    chainView === 'derivation'
+                      ? 'bg-cyan-500/20 text-cyan-200'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lang === 'ur'
+                    ? `اخذ شدہ ثبوت (${result.constraintSearch.derivationPath.length})`
+                    : `Derivation (${result.constraintSearch.derivationPath.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setChainView('bitwise')}
@@ -255,33 +315,390 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {lang === 'ur' ? `خام منطق (${result.inferenceChain.length})` : `Bitwise (${result.inferenceChain.length})`}
+                {lang === 'ur'
+                  ? `خام منطق (${result.inferenceChain.length})`
+                  : `Bitwise (${result.inferenceChain.length})`}
               </button>
             </div>
           </div>
 
-          {/* Subtle Stage Bit Register */}
-          <div
-            dir="ltr"
-            className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-400"
-          >
-            <span>
-              Cause: <strong className="text-cyan-300">{maskToBits(result.causeMask)}</strong>
-            </span>
-            <span aria-hidden="true" className="text-slate-700">→</span>
-            <span>
-              Mechanism: <strong className="text-cyan-300">{maskToBits(result.mechanismMask)}</strong>
-            </span>
-            <span aria-hidden="true" className="text-slate-700">→</span>
-            <span>
-              Effect: <strong className="text-cyan-300">{maskToBits(result.effectMask)}</strong>
-            </span>
+          {/* Subtle Stage Bit Register + Part 4 Derived Path Telemetry */}
+          <div className="mt-3 flex flex-col gap-1.5">
+            <div
+              dir="ltr"
+              className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-400"
+            >
+              <span>
+                Cause: <strong className="text-cyan-300">{maskToBits(result.causeMask)}</strong>
+              </span>
+              <span aria-hidden="true" className="text-slate-700">→</span>
+              <span>
+                Mechanism: <strong className="text-cyan-300">{maskToBits(result.mechanismMask)}</strong>
+              </span>
+              <span aria-hidden="true" className="text-slate-700">→</span>
+              <span>
+                Effect: <strong className="text-cyan-300">{maskToBits(result.effectMask)}</strong>
+              </span>
+            </div>
+
+            {result.constraintSearch && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <span className="text-slate-500">
+                    {lang === 'ur' ? 'اخذ شدہ راستہ:' : 'Derived Path:'}
+                  </span>
+                  {result.constraintSearch.violations.length > 0 ? (
+                    <span dir="ltr" className="font-mono font-semibold text-rose-400">
+                      VIOLATION ({result.constraintSearch.violations.map((v) => v.constraintId).join(', ')})
+                    </span>
+                  ) : result.constraintSearch.derivationPath.length > 0 ? (
+                    <span dir="ltr" className="font-mono font-semibold text-cyan-300">
+                      {result.constraintSearch.derivationPath.map((s) => s.constraintId).join(' → ')}{' '}
+                      <span className="text-slate-500 font-normal">
+                        [{result.constraintSearch.derivedBits}]
+                      </span>
+                    </span>
+                  ) : (
+                    <span dir="ltr" className="font-mono text-slate-500">
+                      00000000
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono tabular-nums text-[11px] text-slate-500">
+                  {lang === 'ur'
+                    ? `${result.constraintSearch.branchesExplored} شاخیں تلاش (${result.constraintSearch.validBranchCount} درست)`
+                    : `${result.constraintSearch.branchesExplored} branches searched (${result.constraintSearch.validBranchCount} valid)`}
+                </span>
+              </div>
+            )}
+
+            {/* Unknown Cause Notice (Al-Khwarizmi Test) */}
+            {result.constraintSearch?.unknownCauseFlag && result.constraintSearch.violations.length === 0 && (
+              <div className="mt-1.5 bg-cyan-950/25 border border-cyan-500/35 rounded-lg px-3 py-2 text-xs text-cyan-200 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {lang === 'ur'
+                    ? `الخوارزمی استدلال: "${result.constraintSearch.unknownCauseFlag}" نامعلوم محرک (x) ہے — لیکن قوانین نے پورا منطقی راستہ بغیر لغت کے اخذ کر لیا۔`
+                    : `Al-Khwarizmi Reasoning: "${result.constraintSearch.unknownCauseFlag}" is an unknown driver (x), yet constraints derived the full causal path.`}
+                </span>
+              </div>
+            )}
+
+            {/* Part 4 Constraint Violation / Impossible Banner */}
+            {result.constraintSearch && result.constraintSearch.violations.length > 0 && (
+              <div className="mt-1.5 bg-rose-950/25 border border-rose-500/45 rounded-lg p-3.5 space-y-2">
+                {result.constraintSearch.violations.map((v) => (
+                  <div key={v.constraintId} className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-rose-300">
+                        <ShieldAlert className="w-4 h-4 shrink-0" />
+                        <span>
+                          {lang === 'ur'
+                            ? `${v.isImpossible ? 'موجودہ قوانین کے تحت ناممکن' : 'قانونی خلاف ورزی'} — ${v.constraintId} (${v.nameUr})`
+                            : `${v.isImpossible ? 'Impossible Under Current Constraints' : 'Constraint Violation'} — ${v.constraintId} (${v.nameEn})`}
+                        </span>
+                      </div>
+                      <span dir="ltr" className="font-mono text-[11px] text-rose-300/80">
+                        {v.violatesIf}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                      <div className="text-slate-300">
+                        <span className="text-emerald-400 font-semibold">
+                          {lang === 'ur' ? 'قانونی تقاضا: ' : 'Expected: '}
+                        </span>
+                        {lang === 'ur' ? v.expectedUr : v.expectedEn}
+                      </div>
+                      <div className="text-slate-300">
+                        <span className="text-rose-400 font-semibold">
+                          {lang === 'ur' ? 'بیان میں خلل: ' : 'Actual: '}
+                        </span>
+                        {lang === 'ur' ? v.actualUr : v.actualEn}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* VIEW A: PART 3 FLUID NATURAL LANGUAGE NARRATIVE (Default) */}
+          {/* PART 5D — COLLAPSIBLE ALGEBRAIC EQUATION CARD (Display-Only Reflection of Path) */}
+          {result.algebraicEquation && (
+            <div className="mt-3.5 bg-[#070B12] border border-slate-800 rounded-lg overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowEquationCard((prev) => !prev)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-slate-200 hover:bg-slate-900/40 transition-colors cursor-pointer"
+                aria-expanded={showEquationCard}
+              >
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  <Sigma className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>
+                    {lang === 'ur'
+                      ? 'الجبری مساوات (Algebraic Equation)'
+                      : 'Algebraic Equation (الجبری مساوات)'}
+                  </span>
+                  {result.algebraicEquation.operatorBadgesUr.map((badge) => (
+                    <span
+                      key={badge}
+                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                        badge.includes('تجاوز')
+                          ? 'bg-amber-950/50 border-amber-500/50 text-amber-300'
+                          : badge.includes('تکرار')
+                          ? 'bg-cyan-950/50 border-cyan-500/50 text-cyan-200'
+                          : 'bg-amber-950/50 border-amber-400/50 text-amber-200'
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  ))}
+                </span>
+                <span className="inline-flex items-center gap-2">
+                  <span dir="ltr" className="font-mono text-[11px] text-cyan-300">
+                    {result.algebraicEquation.equationString}
+                  </span>
+                  {showEquationCard ? (
+                    <ChevronUp className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                </span>
+              </button>
+
+              {showEquationCard && (
+                <div className="px-3.5 pb-3.5 pt-2 border-t border-slate-800/80 space-y-3">
+                  {/* Primary Algebraic Formula Readout */}
+                  <div className="flex flex-col gap-1">
+                    <div
+                      dir="ltr"
+                      className={`font-mono tabular-nums text-sm sm:text-base font-bold ${
+                        result.algebraicEquation.kind === 'violation'
+                          ? 'text-rose-400'
+                          : result.algebraicEquation.kind === 'unknown'
+                          ? 'text-amber-300'
+                          : 'text-cyan-300'
+                      }`}
+                    >
+                      Equation: {result.algebraicEquation.equationString}
+                    </div>
+                    <div className="text-xs text-slate-400">
+                      {lang === 'ur'
+                        ? result.algebraicEquation.subtitleUr
+                        : result.algebraicEquation.subtitleEn}
+                    </div>
+                  </div>
+
+                  {/* Interactive Law Badges: click to expand role in equation */}
+                  {result.algebraicEquation.lawRefs.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {result.algebraicEquation.lawRefs.map((ref) => {
+                          const isSelected = expandedEqLaw === ref.id;
+                          return (
+                            <button
+                              key={ref.id}
+                              type="button"
+                              onClick={() =>
+                                setExpandedEqLaw((prev) => (prev === ref.id ? null : ref.id))
+                              }
+                              className={`px-2.5 py-1 rounded border text-[11px] font-mono transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-cyan-500/20 border-cyan-400/70 text-cyan-200'
+                                  : 'bg-[#0D1420] border-slate-800 text-slate-300 hover:border-cyan-500/50'
+                              }`}
+                            >
+                              {ref.id} · {lang === 'ur' ? ref.shortUr : ref.shortEn}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {expandedEqLaw && (() => {
+                        const activeRef = result.algebraicEquation.lawRefs.find(
+                          (r) => r.id === expandedEqLaw
+                        );
+                        if (!activeRef) return null;
+                        return (
+                          <div className="bg-[#0D1420] border border-slate-800 rounded-md px-3 py-2 text-xs space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-cyan-200">
+                                {activeRef.id} ({lang === 'ur' ? activeRef.shortUr : activeRef.shortEn})
+                              </span>
+                              <span dir="ltr" className="font-mono text-[11px] text-slate-400">
+                                {activeRef.formula}
+                              </span>
+                            </div>
+                            <p className="text-slate-300">
+                              {lang === 'ur' ? activeRef.roleUr : activeRef.roleEn}
+                            </p>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {/* Operator 2: >> Threshold Modifier Readout (Attached to L6 only) */}
+                  {result.algebraicEquation.thresholdModifier && (
+                    <div
+                      className={`rounded-md border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                        result.algebraicEquation.thresholdModifier.triggered
+                          ? 'bg-amber-950/20 border-amber-500/40 text-amber-200'
+                          : 'bg-[#0D1420] border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      <span className="font-semibold">
+                        {lang === 'ur'
+                          ? 'حد شکنی (L6 Modifier >>):'
+                          : 'Threshold Breach (L6 Modifier >>):'}
+                      </span>
+                      <span dir="ltr" className="font-mono tabular-nums">
+                        {lang === 'ur'
+                          ? result.algebraicEquation.thresholdModifier.numericExprUr
+                          : result.algebraicEquation.thresholdModifier.numericExprEn}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Operator 3: ⟳ Bounded Recursive Loop Readout (Attached to L3 only, max 3) */}
+                  {result.algebraicEquation.loopModifier &&
+                    result.algebraicEquation.loopModifier.triggered && (
+                      <div className="bg-cyan-950/20 border border-cyan-500/35 rounded-md p-3 space-y-2 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-200">
+                            <Repeat className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>
+                              {lang === 'ur'
+                                ? `تکرار کا حلقہ (L3 Modifier ⟳ · حد ${result.algebraicEquation.loopModifier.maxIterations} مراحل)`
+                                : `Recursive Feedback Loop (L3 Modifier ⟳ · cap ${result.algebraicEquation.loopModifier.maxIterations})`}
+                            </span>
+                          </span>
+                          <span dir="ltr" className="font-mono text-[11px] text-cyan-300">
+                            micro → {result.algebraicEquation.loopModifier.finalScale} (STOP)
+                          </span>
+                        </div>
+                        <div className="divide-y divide-cyan-900/50">
+                          {result.algebraicEquation.loopModifier.iterations.map((it) => (
+                            <div
+                              key={it.iteration}
+                              className="py-1.5 flex flex-wrap items-baseline justify-between gap-2"
+                            >
+                              <span className="text-slate-200">
+                                {lang === 'ur' ? it.detailUr : it.detailEn}
+                              </span>
+                              <span dir="ltr" className="font-mono text-[11px] text-cyan-300 shrink-0">
+                                #{it.iteration} · {it.ratioExpr}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                  {/* Operator 1: Conditional Unknown Solver Panel (appears ONLY when x exists) */}
+                  {result.algebraicEquation.unknownSolver && (
+                    <div className="bg-amber-950/20 border border-amber-500/40 rounded-md p-3 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="font-semibold text-amber-200">
+                          {lang === 'ur'
+                            ? 'نامعلوم حل کار (Unknown Solver — x)'
+                            : 'Unknown Slot Solver (x)'}
+                        </span>
+                        <span dir="ltr" className="font-mono text-amber-300">
+                          {result.algebraicEquation.unknownSolver.equationSnippet}
+                        </span>
+                      </div>
+                      <p className="text-slate-300">
+                        {lang === 'ur'
+                          ? result.algebraicEquation.unknownSolver.hintUr
+                          : result.algebraicEquation.unknownSolver.hintEn}
+                      </p>
+                      <p className="text-amber-200 font-medium">
+                        {lang === 'ur'
+                          ? result.algebraicEquation.unknownSolver.summaryUr
+                          : result.algebraicEquation.unknownSolver.summaryEn}
+                      </p>
+
+                      {/* Top-3 Dictionary Guesses */}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <span className="text-slate-400">
+                          {lang === 'ur' ? 'ممکنہ جواب منتخب کریں:' : 'Accept a guess:'}
+                        </span>
+                        {result.algebraicEquation.unknownSolver.topGuesses.map((g) => (
+                          <button
+                            key={g.word}
+                            type="button"
+                            onClick={() => onApplyUnknownGuess?.(g.word)}
+                            className="px-2.5 py-1 rounded bg-[#0D1420] border border-amber-500/40 text-amber-200 hover:bg-amber-500/20 transition-colors cursor-pointer"
+                          >
+                            {g.word} ({g.lawId})
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Custom User Input with Explicit Confirmation Save */}
+                      <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                        <input
+                          type="text"
+                          value={customXWord}
+                          onChange={(e) => setCustomXWord(e.target.value)}
+                          placeholder={
+                            lang === 'ur'
+                              ? 'اپنا ممکنہ سبب لکھیں اور لغت میں محفوظ کریں...'
+                              : 'Type your own cause word to save...'
+                          }
+                          className="flex-1 bg-[#0D1420] border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-400/60"
+                        />
+                        <button
+                          type="button"
+                          disabled={!customXWord.trim()}
+                          onClick={() => {
+                            const w = customXWord.trim();
+                            if (!w || !result.algebraicEquation?.unknownSolver) return;
+                            const targetLaw =
+                              result.algebraicEquation.unknownSolver.requiredLaws[0] || 'L2';
+                            const targetBits =
+                              FUNDAMENTAL_LAWS[parseInt(targetLaw.slice(1), 10) - 1]?.binary ||
+                              '01000000';
+                            onConfirmUnknownWord(w, targetBits, w, 'cause');
+                            setCustomXWord('');
+                          }}
+                          className="px-3 py-1.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-200 font-semibold hover:bg-amber-500/30 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          {lang === 'ur' ? 'تصدیق و محفوظ' : 'Confirm & Save'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* VIEW A: PART 4F PATH-DRIVEN NARRATIVE (Strictly 1 Law Badge Per Step) */}
           {chainView === 'narrative' ? (
             <div className="mt-4 flex-1 divide-y divide-slate-800/80">
-              {result.narrative.stages.length === 0 ? (
+              {runtimeAssertionError ? (
+                <div className="my-4 bg-rose-950/30 border border-rose-500/50 rounded-lg p-4 text-xs text-rose-200 space-y-1">
+                  <div className="font-semibold text-rose-300">
+                    Developer Assertion Error (Part 4F Guard)
+                  </div>
+                  <div dir="ltr" className="font-mono text-rose-200/90">
+                    {runtimeAssertionError}
+                  </div>
+                </div>
+              ) : result.constraintSearch && result.constraintSearch.violations.length > 0 ? (
+                <div className="py-5 space-y-2 text-sm text-slate-300">
+                  <p className="text-rose-300 font-semibold">
+                    {lang === 'ur'
+                      ? 'قانون کی خلاف ورزی کے باعث اس شاخ کے لیے کوئی استدلالی بیان تیار نہیں کیا گیا۔'
+                      : 'No narrative steps were generated because the statement violates a fundamental constraint.'}
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                    {lang === 'ur'
+                      ? result.constraintSearch.violations[0].correctionUr
+                      : result.constraintSearch.violations[0].correctionEn}
+                  </p>
+                </div>
+              ) : result.narrative.stages.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-400">
                   {lang === 'ur'
                     ? 'تجزیہ شروع کرنے کے لیے اوپر کوئی سوال درج کریں یا سوئچ بورڈ سے قوانین فعال کریں۔'
@@ -290,7 +707,7 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
               ) : (
                 result.narrative.stages.map((stage) => (
                   <div key={stage.index} className="py-4 first:pt-1">
-                    {/* Header Row: Story Heading on reading side + Subtle 8-bit Law codes on far side */}
+                    {/* Header Row: Story Heading + EXACTLY ONE Law Badge */}
                     <div className="flex flex-col gap-1.5 sm:flex-row sm:items-baseline sm:justify-between">
                       <div className="flex items-baseline gap-2.5">
                         <span className="font-mono tabular-nums text-xs font-bold text-cyan-400">
@@ -309,15 +726,15 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                         </h4>
                       </div>
 
-                      {/* Subtle separated 8-bit logic codes (unboxed clean monospace) */}
+                      {/* Part 4F Strict Rule: Exactly ONE law badge per narrative step */}
                       <div
                         dir="ltr"
-                        className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 font-mono tabular-nums text-[11px] text-slate-400 shrink-0"
+                        className="flex items-center font-mono tabular-nums text-[11px] text-slate-400 shrink-0"
                       >
-                        {stage.laws.map((lb) => (
+                        {stage.laws.slice(0, 1).map((lb) => (
                           <span key={lb.lawId} title={`${lb.shortEn} (${lb.shortUr})`}>
-                            <span className="text-cyan-400/90">L{lb.lawId}</span>
-                            <span className="text-slate-600">[{lb.binary}]</span>
+                            <span className="text-cyan-400/95 font-semibold">[L{lb.lawId}]</span>{' '}
+                            <span className="text-slate-500">{lb.binary}</span>
                           </span>
                         ))}
                       </div>
@@ -340,8 +757,167 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                 ))
               )}
             </div>
+          ) : chainView === 'derivation' && result.constraintSearch ? (
+            /* VIEW B: PART 4 CONSTRAINT DERIVATION PROOF & SEARCH TREE VIEWER */
+            <div className="mt-4 flex-1 space-y-4">
+              {/* Parsed Formal Fact Summary */}
+              <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3.5 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-400">
+                  <span className="font-semibold text-slate-200">
+                    {lang === 'ur' ? 'رسمی حقیقت (Parsed Formal Fact)' : 'Parsed Formal Fact'}
+                  </span>
+                  <span dir="ltr" className="font-mono text-cyan-400">
+                    Candidates: [{result.constraintSearch.candidateIds.join(', ')}]
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-slate-300">
+                  <div>
+                    <span className="text-slate-500">{lang === 'ur' ? 'موضوع: ' : 'Subject: '}</span>
+                    <span className="font-semibold">{result.constraintSearch.fact.subject}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">{lang === 'ur' ? 'عمل/حالت: ' : 'Predicate: '}</span>
+                    <span className="font-semibold">{result.constraintSearch.fact.predicate}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">{lang === 'ur' ? 'سبب: ' : 'Cause: '}</span>
+                    <span className="font-semibold">
+                      {result.constraintSearch.fact.causeTerm ||
+                        (result.constraintSearch.fact.isNegatedCause
+                          ? lang === 'ur'
+                            ? 'منفی/غائب'
+                            : 'Negated/Absent'
+                          : lang === 'ur'
+                          ? 'اخذ طلب'
+                          : 'Inferred')}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">{lang === 'ur' ? 'نامعلوم (x): ' : 'Unknowns: '}</span>
+                    <span className="font-semibold text-cyan-300">
+                      {result.constraintSearch.fact.unknowns.length > 0
+                        ? result.constraintSearch.fact.unknowns.join('، ')
+                        : '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Ordered Constraint Derivation Steps */}
+              {result.constraintSearch.derivationPath.length > 0 ? (
+                <div className="divide-y divide-slate-800/80">
+                  {result.constraintSearch.derivationPath.map((step) => {
+                    const law = FUNDAMENTAL_LAWS[step.bitIndex];
+                    return (
+                      <div key={step.constraintId} className="py-3.5 first:pt-1 space-y-1.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <div className="flex items-baseline gap-2">
+                            <span className="font-mono tabular-nums text-xs font-bold text-cyan-400">
+                              {String(step.stepNumber).padStart(2, '0')}.
+                            </span>
+                            <h4 className="text-sm font-semibold text-slate-100">
+                              {step.constraintId} · {lang === 'ur' ? law.nameUr : law.nameEn}
+                            </h4>
+                            {step.requires.length > 0 && (
+                              <span dir="ltr" className="font-mono text-[11px] text-amber-400/90">
+                                requires({step.requires.join(',')})
+                              </span>
+                            )}
+                          </div>
+                          <span dir="ltr" className="font-mono tabular-nums text-[11px] text-cyan-300">
+                            {step.binary}
+                          </span>
+                        </div>
+                        <div dir="ltr" className="font-mono text-[11px] text-slate-400">
+                          {step.formula}
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          {lang === 'ur' ? step.reasonUr : step.reasonEn}
+                        </p>
+                        <p className="text-sm text-slate-200 leading-relaxed">
+                          {lang === 'ur' ? step.proofUr : step.proofEn}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-4 text-xs text-slate-400">
+                  {lang === 'ur'
+                    ? 'قانونی خلاف ورزی کے باعث کوئی درست استدلالی شاخ منتخب نہیں ہوئی۔ نیچے بیک ٹریکنگ شاخیں ملاحظہ کریں۔'
+                    : 'No valid derivation branch was accepted due to constraint violation. Inspect explored branches below.'}
+                </div>
+              )}
+
+              {/* Expandable Backtracking Search Tree Viewer */}
+              <div className="pt-2 border-t border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => setShowSearchTree((prev) => !prev)}
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#070B12] border border-slate-800 rounded-lg text-xs font-medium text-slate-200 hover:border-cyan-500/50 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <GitBranch className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>
+                      {lang === 'ur'
+                        ? `بیک ٹریکنگ سرچ ٹری دیکھیں (${result.constraintSearch.branchesExplored} شاخیں)`
+                        : `Inspect Bitwise Backtracking Search Tree (${result.constraintSearch.branchesExplored} branches)`}
+                    </span>
+                  </span>
+                  {showSearchTree ? (
+                    <ChevronUp className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                </button>
+
+                {showSearchTree && (
+                  <div className="mt-2.5 max-h-64 overflow-y-auto bg-[#070B12] border border-slate-800 rounded-lg divide-y divide-slate-800/60">
+                    {result.constraintSearch.searchTree.map((br) => (
+                      <div
+                        key={br.branchId}
+                        className={`px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                          br.status === 'winner'
+                            ? 'bg-cyan-950/35 text-cyan-200'
+                            : br.status === 'violated'
+                            ? 'bg-rose-950/20 text-rose-300'
+                            : br.status === 'pruned_requires'
+                            ? 'text-slate-500'
+                            : br.status === 'valid'
+                            ? 'text-slate-300'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span dir="ltr" className="font-mono tabular-nums text-[11px] text-slate-500">
+                            #{String(br.branchId).padStart(2, '0')}
+                          </span>
+                          <span dir="ltr" className="font-mono tabular-nums font-semibold">
+                            {br.bits}
+                          </span>
+                          <span className="truncate">
+                            {lang === 'ur' ? br.noteUr : br.noteEn}
+                          </span>
+                        </div>
+                        <div dir="ltr" className="font-mono tabular-nums text-[11px] shrink-0">
+                          {br.status === 'winner'
+                            ? `WINNER · ${br.score}`
+                            : br.status === 'valid'
+                            ? `VALID · ${br.score}`
+                            : br.status === 'pruned_requires'
+                            ? 'PRUNED'
+                            : br.status === 'violated'
+                            ? 'VIOLATED'
+                            : 'EMPTY'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           ) : (
-            /* VIEW B: PART 2 RAW BITWISE INFERENCE CHAIN */
+            /* VIEW C: PART 2 RAW BITWISE INFERENCE CHAIN */
             <div className="mt-4 flex-1 divide-y divide-slate-800/80">
               {result.inferenceChain.length === 0 ? (
                 <div className="py-10 text-center text-sm text-slate-400">
@@ -441,6 +1017,366 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
         </article>
       </div>
 
+      {/* PART 6 CARD (BETWEEN CARD 2 AND CARD 3): URDU NUMERIC ROOT & PATTERN ALGEBRA */}
+      {result.numericEquation && (
+        <article
+          dir="rtl"
+          className="circuit-panel rounded-xl overflow-hidden border-cyan-500/30"
+        >
+          <button
+            type="button"
+            onClick={() => setShowNumericCard((prev) => !prev)}
+            className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-start hover:bg-slate-900/40 transition-colors cursor-pointer"
+            aria-expanded={showNumericCard}
+          >
+            <div className="flex items-center gap-2.5">
+              <Calculator className="w-4 h-4 text-cyan-400 shrink-0" />
+              <div>
+                <h3 className="text-base font-semibold text-slate-100">
+                  عددی لسانی مساوات
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  فارمولا: <span dir="ltr" className="font-mono text-slate-300">(Law × 1000) + (Root × 100) + (SubRoot × 10) + Pattern</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <span
+                dir="ltr"
+                className="font-mono tabular-nums text-xs sm:text-sm font-bold text-cyan-300"
+              >
+                {result.numericEquation.equationFormula}
+              </span>
+              <span
+                className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+                  result.numericEquation.alignmentStatus === 'aligned'
+                    ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+                    : result.numericEquation.alignmentStatus === 'role_shift'
+                    ? 'bg-cyan-950/40 border-cyan-500/40 text-cyan-200'
+                    : result.numericEquation.alignmentStatus === 'unknown_present'
+                    ? 'bg-amber-950/40 border-amber-500/40 text-amber-300'
+                    : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
+                }`}
+              >
+                {result.numericEquation.alignmentBadgeUr}
+              </span>
+              {showNumericCard ? (
+                <ChevronUp className="w-4 h-4 text-slate-400" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-400" />
+              )}
+            </div>
+          </button>
+
+          {showNumericCard && (
+            <div className="px-5 pb-5 pt-4 border-t border-slate-800/80 space-y-4">
+              {/* Primary Numeric Equation & Law Translation */}
+              <div className="bg-[#070B12] border border-slate-800 rounded-lg p-4 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
+                  <div
+                    dir="ltr"
+                    className="font-mono tabular-nums text-base sm:text-lg font-bold text-cyan-300"
+                  >
+                    {result.numericEquation.equationFormula}
+                  </div>
+                  <div
+                    dir="ltr"
+                    className="font-mono tabular-nums text-xs text-slate-400"
+                  >
+                    {result.numericEquation.lawSumExpr}
+                  </div>
+                </div>
+
+                <div className="text-sm text-slate-200">
+                  <span className="text-slate-400">قوانین کا ترجمہ: </span>
+                  <span className="font-semibold text-cyan-200">
+                    {result.numericEquation.lawTranslationUr}
+                  </span>
+                </div>
+
+                {/* Per-Token Positional Breakdown (Fix 1: Structural Code -> Dynamic Role Code) */}
+                <div className="pt-2.5 border-t border-slate-800/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {result.numericEquation.tokens.map((tok, idx) => (
+                    <div
+                      key={`${tok.phrase}-${idx}`}
+                      className={`rounded-md border px-3 py-2.5 space-y-1.5 ${
+                        tok.isUnknown
+                          ? 'bg-amber-950/20 border-amber-500/45'
+                          : tok.hasRoleShift
+                          ? 'bg-cyan-950/20 border-cyan-500/45'
+                          : 'bg-[#0D1420] border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-100">
+                          {tok.phrase}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className={`font-mono tabular-nums text-sm font-bold ${
+                            tok.isUnknown ? 'text-amber-300' : 'text-cyan-300'
+                          }`}
+                        >
+                          {tok.roleCode}
+                        </span>
+                      </div>
+
+                      {tok.hasRoleShift && !tok.isUnknown && (
+                        <div className="text-xs font-medium text-cyan-200 bg-[#070B12] border border-cyan-500/30 rounded px-2 py-1">
+                          {tok.baseWord}: ساخت{' '}
+                          <span dir="ltr" className="font-mono text-slate-300">
+                            {tok.structuralCode}
+                          </span>{' '}
+                          → کردار{' '}
+                          <span dir="ltr" className="font-mono font-bold text-cyan-300">
+                            {tok.roleCode}
+                          </span>
+                        </div>
+                      )}
+
+                      <div
+                        dir="ltr"
+                        className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-slate-400"
+                      >
+                        <span className={tok.isUnknown ? 'text-amber-300' : 'text-cyan-300'}>
+                          [{tok.isUnknown ? 'L9:x' : `L${tok.roleLaw}`}]
+                        </span>
+                        <span>[مادہ:{tok.root}]</span>
+                        <span>[ذیلی:{tok.subRoot}]</span>
+                        <span className="text-slate-300">[{tok.patternNameUr}]</span>
+                      </div>
+
+                      <div className="text-[11px] text-slate-400">
+                        {tok.isUnknown
+                          ? 'نامعلوم لفظ — عارضی 999x کوڈ'
+                          : tok.hasRoleShift
+                          ? `ساخت: ${tok.structuralLawNameUr} (L${tok.structuralLaw}) · کردار: ${tok.roleLawNameUr} (L${tok.roleLaw})`
+                          : `قانون: ${tok.roleLawNameUr} · بنیادی لفظ: ${tok.baseWord}`}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Comparison vs Part 4 Derivation Path */}
+              <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3.5 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-200">
+                    منطقی راستے (Part 4) سے تقابل
+                  </span>
+                  <div dir="ltr" className="font-mono text-[11px] flex flex-wrap items-center gap-2">
+                    <span className="text-cyan-300">
+                      الفاظ: {result.numericEquation.wordLawIds.join(' + ') || '—'}
+                    </span>
+                    <span className="text-slate-600">|</span>
+                    <span className="text-amber-300">
+                      راستہ: {result.numericEquation.derivedPathIds.join(' → ') || '—'}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-slate-300 leading-relaxed">
+                  {result.numericEquation.alignmentNoteUr}
+                </p>
+
+                {result.numericEquation.roleShiftFootnoteUr && (
+                  <p className="pt-1.5 border-t border-slate-800/70 text-cyan-200/90 leading-relaxed">
+                    {result.numericEquation.roleShiftFootnoteUr}
+                  </p>
+                )}
+
+                {result.numericEquation.mismatchWarningUr && (
+                  <p className="pt-1.5 border-t border-rose-500/30 text-rose-300 leading-relaxed">
+                    {result.numericEquation.mismatchWarningUr}
+                  </p>
+                )}
+              </div>
+
+              {/* Interactive Urdu Composite & Arithmetic Card (Fix 4: Reserved 9000–9999 Range) */}
+              {(() => {
+                const arithResult =
+                  arithOp === '+'
+                    ? addWordCodes(arithLeft, arithRight)
+                    : subtractWordCodes(arithLeft, arithRight);
+                const parsedDecode = parseInt(decodeInput.trim(), 10);
+                const decodedWord = Number.isFinite(parsedDecode)
+                  ? decodeWordCode(parsedDecode)
+                  : '—';
+
+                return (
+                  <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3.5 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-200">
+                        مرکب کوڈز (9000–9999) · عددی حساب (+ / −) اور ڈیکوڈر
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArithLeft('پانی');
+                            setArithRight('مٹی');
+                            setArithOp('+');
+                            setDecodeInput('9001');
+                          }}
+                          className="px-2 py-1 rounded bg-[#0D1420] border border-slate-700 text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer"
+                        >
+                          پانی + مٹی (9001)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArithLeft('آگ');
+                            setArithRight('ہوا');
+                            setArithOp('+');
+                            setDecodeInput('9002');
+                          }}
+                          className="px-2 py-1 rounded bg-[#0D1420] border border-slate-700 text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer"
+                        >
+                          آگ + ہوا (9002)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArithLeft('پانی');
+                            setArithRight('گرمی');
+                            setArithOp('+');
+                            setDecodeInput('9003');
+                          }}
+                          className="px-2 py-1 rounded bg-[#0D1420] border border-slate-700 text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer"
+                        >
+                          پانی + گرمی (9003)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setArithLeft('گرمی');
+                            setArithRight('خنکی');
+                            setArithOp('-');
+                          }}
+                          className="px-2 py-1 rounded bg-[#0D1420] border border-slate-700 text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer"
+                        >
+                          گرمی − خنکی
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                      <div className="lg:col-span-8 flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={arithLeft}
+                          onChange={(e) => setArithLeft(e.target.value)}
+                          placeholder="پہلا اردو لفظ"
+                          className="w-28 sm:w-32 bg-[#0D1420] border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                        />
+                        <div className="inline-flex rounded border border-slate-800 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setArithOp('+')}
+                            className={`px-2.5 py-1 font-mono font-bold cursor-pointer ${
+                              arithOp === '+'
+                                ? 'bg-cyan-500/25 text-cyan-200'
+                                : 'bg-[#0D1420] text-slate-400'
+                            }`}
+                          >
+                            +
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setArithOp('-')}
+                            className={`px-2.5 py-1 font-mono font-bold cursor-pointer ${
+                              arithOp === '-'
+                                ? 'bg-cyan-500/25 text-cyan-200'
+                                : 'bg-[#0D1420] text-slate-400'
+                            }`}
+                          >
+                            −
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          value={arithRight}
+                          onChange={(e) => setArithRight(e.target.value)}
+                          placeholder="دوسرا اردو لفظ"
+                          className="w-28 sm:w-32 bg-[#0D1420] border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                        />
+                        <span className="text-slate-500">=</span>
+                        <span className="font-semibold text-slate-100">
+                          {arithResult.labelUr}
+                        </span>
+                      </div>
+
+                      {/* Quick 4-digit Code Decoder */}
+                      <div className="lg:col-span-4 flex items-center gap-2 lg:justify-end border-t lg:border-t-0 pt-2 lg:pt-0 border-slate-800/70">
+                        <span className="text-slate-400 whitespace-nowrap">کوڈ ڈیکوڈ:</span>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          value={decodeInput}
+                          onChange={(e) => setDecodeInput(e.target.value)}
+                          className="w-20 bg-[#0D1420] border border-slate-800 rounded px-2 py-1 font-mono text-xs text-cyan-200 focus:outline-none focus:border-cyan-500/60"
+                        />
+                        <span className="text-slate-200 font-semibold truncate">
+                          ← {decodedWord}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Structured Composite Readout (Fix 4) */}
+                    {arithResult.isCompound ? (
+                      <div className="bg-[#0D1420] border border-amber-500/35 rounded-md p-3 space-y-1.5">
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-sm font-semibold text-slate-100">
+                            {arithResult.leftWord} + {arithResult.rightWord} = {arithResult.labelUr}
+                          </span>
+                          <span
+                            dir="ltr"
+                            className="font-mono tabular-nums text-xs font-bold text-amber-300"
+                          >
+                            {arithResult.leftCode} + {arithResult.rightCode} → {arithResult.resultCode} (composite)
+                          </span>
+                        </div>
+                        {arithResult.compositeDisplayUr && (
+                          <div className="text-xs text-cyan-200">
+                            {arithResult.compositeDisplayUr}
+                          </div>
+                        )}
+                        {arithResult.componentsUr && (
+                          <div className="text-xs text-slate-300">
+                            {arithResult.componentsUr}
+                          </div>
+                        )}
+                        <p className="text-slate-400 leading-relaxed pt-1 border-t border-slate-800/70">
+                          {arithResult.noteUr}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            dir="ltr"
+                            className={`font-mono tabular-nums font-bold ${
+                              arithResult.isOpposite ? 'text-rose-300' : 'text-cyan-300'
+                            }`}
+                          >
+                            {arithResult.leftCode} − {arithResult.rightCode} = {arithResult.resultCode}
+                          </span>
+                          {arithResult.componentsUr && (
+                            <span className="text-slate-400">· {arithResult.componentsUr}</span>
+                          )}
+                        </div>
+                        <p className="text-slate-400 leading-relaxed">{arithResult.noteUr}</p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </article>
+      )}
+
       {/* CARD 3: Final Equation, Verification Verdict & Object-Specific Practical Counter-Balance (=) */}
       <article className="circuit-panel rounded-xl p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-4 border-b border-slate-800/80">
@@ -539,6 +1475,71 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
           </div>
         )}
 
+        {/* PART 4F.3 — TWO-PATH COUNTER-BALANCE DISPLAY (NO XOR) */}
+        {result.counterBalance.problemPath.length > 0 && (
+          <div className="mt-4 bg-[#070B12] border border-slate-800 rounded-lg p-4 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1">
+                <div className="text-xs text-slate-500">
+                  {lang === 'ur' ? 'مسئلے کا راستہ (Problem Path)' : 'Problem Path'}
+                </div>
+                <div dir="ltr" className="font-mono tabular-nums text-sm font-semibold text-cyan-300">
+                  {result.counterBalance.problemPath.join(' → ')}
+                </div>
+                <div dir="ltr" className="font-mono tabular-nums text-xs text-slate-400">
+                  Problem bits: {result.counterBalance.problemBits}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-xs text-slate-500">
+                  {lang === 'ur' ? 'تکمیلی راستہ (Counter Path)' : 'Counter Path (Table Lookup)'}
+                </div>
+                <div dir="ltr" className="font-mono tabular-nums text-sm font-semibold text-amber-300">
+                  {result.counterBalance.counterPath.join(' → ')}
+                </div>
+                <div dir="ltr" className="font-mono tabular-nums text-xs text-slate-400">
+                  Counter bits: {result.counterBalance.counterBits}
+                </div>
+              </div>
+            </div>
+
+            {/* Law -> Counter Mapping Table */}
+            {result.counterBalance.lawCounterMappings.length > 0 && (
+              <div className="pt-3 border-t border-slate-800/80 space-y-2">
+                <div className="text-xs font-medium text-slate-400">
+                  {lang === 'ur'
+                    ? 'حل: مسئلے کے ہر مرحلے پر تکمیلی قانون لگائیں:'
+                    : 'Mapping: Apply the complementary law to each step of the problem path:'}
+                </div>
+                <div className="divide-y divide-slate-800/60">
+                  {result.counterBalance.lawCounterMappings.map((m, idx) => (
+                    <div
+                      key={`${m.problemLawId}-${idx}`}
+                      className="py-2 flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span dir="ltr" className="font-mono font-semibold text-cyan-300">
+                          {m.problemLawId} ({lang === 'ur' ? m.problemShortUr : m.problemShortEn})
+                        </span>
+                        <span className="text-slate-500">
+                          {lang === 'ur' ? 'کے خلاف ←' : '→ countered by'}
+                        </span>
+                        <span dir="ltr" className="font-mono font-semibold text-amber-300">
+                          {m.counterLawId} ({lang === 'ur' ? m.counterShortUr : m.counterShortEn})
+                        </span>
+                      </div>
+                      <span className="text-slate-300">
+                        {lang === 'ur' ? m.actionHintUr : m.actionHintEn}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Practical Object-Specific Counter-Balance Solutions */}
         <div className="mt-4 space-y-3">
           <div className="text-sm sm:text-base font-semibold text-amber-300">
@@ -576,17 +1577,6 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                 </span>
               </div>
             ))}
-          </div>
-        </div>
-
-        {/* Symbolic Bitwise Equation Footer */}
-        <div
-          dir="ltr"
-          className="mt-4 bg-[#070B12] border border-slate-800 rounded-lg px-4 py-3 font-mono tabular-nums text-xs sm:text-sm text-cyan-300 overflow-x-auto"
-        >
-          <div>{result.equationDisplay}</div>
-          <div className="text-amber-300/90 mt-1 text-xs">
-            {result.counterBalance.balancedEquation}
           </div>
         </div>
       </article>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowRight, Calculator } from 'lucide-react';
+import { CONSTRAINT_LAWS } from '../engine/constraints';
 import {
   COMPOSITION_RULES,
   FUNDAMENTAL_LAWS,
@@ -248,34 +249,59 @@ export const RulesAndBitwiseLab: React.FC<RulesAndBitwiseLabProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
-          {FUNDAMENTAL_LAWS.map((law) => (
-            <div
-              key={law.id}
-              className="bg-[#090F1A] border border-slate-800 rounded-lg p-4 flex flex-col justify-between gap-2.5"
-            >
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-100">
-                  {lang === 'ur'
-                    ? `${law.id}. ${law.nameUr} (${law.shortEn})`
-                    : `${law.id}. ${law.nameEn} (${law.shortUr})`}
-                </h3>
-                <span dir="ltr" className="font-mono tabular-nums text-xs text-cyan-300">
-                  {law.binary}
-                </span>
-              </div>
+          {FUNDAMENTAL_LAWS.map((law, idx) => {
+            const constraintDef = CONSTRAINT_LAWS[idx];
+            return (
+              <div
+                key={law.id}
+                className="bg-[#090F1A] border border-slate-800 rounded-lg p-4 flex flex-col justify-between gap-2.5"
+              >
+                <div className="flex items-baseline justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-100">
+                    {lang === 'ur'
+                      ? `${law.id}. ${law.nameUr} (${law.shortEn})`
+                      : `${law.id}. ${law.nameEn} (${law.shortUr})`}
+                  </h3>
+                  <span dir="ltr" className="font-mono tabular-nums text-xs text-cyan-300">
+                    {law.binary}
+                  </span>
+                </div>
 
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {lang === 'ur' ? law.descriptionUr : law.descriptionEn}
-              </p>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  {lang === 'ur' ? law.descriptionUr : law.descriptionEn}
+                </p>
 
-              <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                <span>{lang === 'ur' ? law.keywordsUr : law.keywordsEn}</span>
-                <span dir="ltr" className="font-mono text-amber-300">
-                  {law.formula}
-                </span>
+                {constraintDef && (
+                  <div
+                    dir="ltr"
+                    className="bg-[#070B12] border border-slate-800/90 rounded-md px-3 py-2 font-mono text-[11px] space-y-1"
+                  >
+                    <div className="text-cyan-300">
+                      <span className="text-slate-500">constraint: </span>
+                      {constraintDef.constraint}
+                    </div>
+                    <div className="text-rose-300/90">
+                      <span className="text-slate-500">violates_if: </span>
+                      {constraintDef.violates_if}
+                    </div>
+                    {constraintDef.requires.length > 0 && (
+                      <div className="text-amber-300/90">
+                        <span className="text-slate-500">requires: </span>[
+                        {constraintDef.requires.join(', ')}]
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                  <span>{lang === 'ur' ? law.keywordsUr : law.keywordsEn}</span>
+                  <span dir="ltr" className="font-mono text-amber-300">
+                    {law.formula}
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

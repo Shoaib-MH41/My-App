@@ -2,12 +2,17 @@ import { FUNDAMENTAL_LAWS, getActiveLawIndices, isBitActive } from './laws';
 import { resolveSemanticProfile } from './semanticProfiles';
 import type {
   CombinedSignatureState,
+  ConstraintId,
+  ConstraintViolation,
   CounterBalanceSolution,
+  DerivationStep,
   LawIndex,
   MatchedToken,
   NarrativeWeave,
+  ParsedFact,
   SemanticDomain,
   SemanticProfile,
+  WordPropertyEntry,
   WovenLawBadge,
   WovenNarrativeStage,
   WovenSolutionItem,
@@ -601,6 +606,489 @@ export function weaveNaturalNarrative(
     practicalSolutions: practical.items,
     leadSummaryUr,
     leadSummaryEn,
+    detectedContext: {
+      forceWord: bundle.force?.word,
+      containerWord: bundle.container?.word,
+      mediumWord: bundle.medium?.word,
+      processWord: bundle.process?.word,
+      domain: bundle.domain,
+    },
+  };
+}
+
+// ============================================================================
+// PART 4F — NARRATIVE REALIGNMENT BRIDGE (PATH-DRIVEN WEAVER)
+// ============================================================================
+// WHY THE WEAVER FOLLOWS THE DERIVATION PATH (NOT DICTIONARY SIGNATURES):
+// Previously, the weaver received two conflicting inputs:
+//   (A) Part 4's searched derivation path (e.g. [L2, L6, L1]), and
+//   (B) Raw 8-bit dictionary signatures of matched words (e.g. ٹائر = L1+L5+L6).
+// Reading dictionary signatures injected unsearched laws (like L5) and produced
+// multi-badge steps that contradicted the constraint search proof.
+//
+// Under Part 4F's strict contract:
+//   weaveFromDerivationPath(fact, derivationPath, wordProperties, counterBalance)
+//   1. `derivationPath` is the SOLE source of logical truth.
+//   2. `stages.length === derivationPath.length` (strict 1:1 mapping).
+//   3. Each stage carries EXACTLY ONE law badge matching `derivationPath[i]`.
+//   4. `wordProperties` (from Part 3's semantic enrichment) are used ONLY as
+//      substitution vocabulary (nouns, pronouns, properties)—NEVER as logic.
+// ============================================================================
+
+/**
+ * Extracts pure semantic vocabulary properties from matched tokens.
+ * Deliberately strips 8-bit dictionary signatures so the weaver CANNOT read them.
+ */
+export function extractWordProperties(matchedTokens: MatchedToken[]): WordPropertyEntry[] {
+  const seen = new Set<string>();
+  const list: WordPropertyEntry[] = [];
+
+  for (const tok of matchedTokens) {
+    if (tok.kind !== 'root' || !tok.entry) continue;
+    if (seen.has(tok.entry.word)) continue;
+    seen.add(tok.entry.word);
+    const profile = tok.semantic || resolveSemanticProfile(tok.entry);
+    list.push({
+      word: tok.entry.word,
+      english: tok.entry.english || tok.entry.translation || tok.entry.word,
+      profile,
+    });
+  }
+
+  return list;
+}
+
+/**
+ * Strict Part 4F.4 Regression Assertion Layer:
+ * Guarantees 1-to-1 correspondence between Derivation Path and Narrative Steps,
+ * and strictly enforces ONE law badge per step.
+ */
+export function assertNarrativeMatchesPath(
+  stages: WovenNarrativeStage[],
+  derivationPath: DerivationStep[]
+): string | null {
+  if (stages.length !== derivationPath.length) {
+    return `Assertion failed: narrative stages (${stages.length}) !== derivationPath length (${derivationPath.length}).`;
+  }
+  for (let i = 0; i < derivationPath.length; i++) {
+    const stage = stages[i];
+    const expected = derivationPath[i];
+    if (!stage || stage.laws.length !== 1) {
+      return `Assertion failed at step ${i + 1}: expected exactly 1 law badge, got ${stage?.laws.length ?? 0}.`;
+    }
+    if (stage.laws[0].lawId !== expected.lawNumber) {
+      return `Assertion failed at step ${i + 1}: expected L${expected.lawNumber}, got L${stage.laws[0].lawId}.`;
+    }
+  }
+  return null;
+}
+
+function makeSingleLawBadge(bitIndex: LawIndex): WovenLawBadge {
+  const law = FUNDAMENTAL_LAWS[bitIndex];
+  return {
+    lawId: law.id,
+    binary: law.binary,
+    shortUr: law.shortUr,
+    shortEn: law.shortEn,
+  };
+}
+
+function getTransitionForIndex(index: number, total: number): { ur: string; en: string } {
+  if (index === 0) return { ur: 'پہلے مرحلے میں', en: 'In the first stage' };
+  if (index === total - 1 && total >= 3) return { ur: 'بالآخر', en: 'Ultimately' };
+  if (index === 1) return { ur: 'اس کے نتیجے میں', en: 'As a direct consequence' };
+  if (index === 2) return { ur: 'اسی وجہ سے', en: 'For this reason' };
+  return { ur: 'اس کے بعد', en: 'Following this' };
+}
+
+function buildRoleBundleFromProperties(wordProperties: WordPropertyEntry[]): SemanticRoleBundle {
+  const wrapped = wordProperties.map((wp) => ({
+    word: wp.word,
+    english: wp.english,
+    profile: wp.profile,
+    token: {
+      raw: wp.word,
+      normalized: wp.word,
+      bits: '00000000',
+      mask: 0,
+      stage: 'mechanism' as const,
+      kind: 'root' as const,
+    },
+  }));
+
+  const force = wrapped.find((x) => x.profile.type === 'force');
+  const container = wrapped.find((x) => x.profile.type === 'container');
+  const medium = wrapped.find((x) => x.profile.type === 'medium');
+  const process = wrapped.find((x) => x.profile.type === 'process');
+  const state = wrapped.find((x) => x.profile.type === 'state');
+
+  const domainPriority: SemanticDomain[] = [
+    'thermal',
+    'emotional',
+    'social',
+    'fluid',
+    'economic',
+    'biological',
+    'optical',
+    'mechanical',
+    'logical',
+  ];
+  let domain: SemanticDomain = 'general';
+  for (const d of domainPriority) {
+    if (wrapped.some((x) => x.profile.domain === d)) {
+      domain = d;
+      break;
+    }
+  }
+
+  return { force, container, medium, process, state, all: wrapped, domain };
+}
+
+/**
+ * Matches the best vocabulary entry from wordProperties for a given Law (Section 4F.2 Step 2):
+ *   L1 -> prefers "process" words (پھٹنا، حرکت، رکنا)
+ *   L2 -> prefers "force" words (گرمی، توانائی، طاقت)
+ *   L3 -> prefers "medium" or "force" words (افواہ، خوف، لہر)
+ *   L4 -> prefers optical/perspective words
+ *   L5 -> prefers "container" words (معاشرہ، ٹائر، دل)
+ *   L6 -> prefers "container" + "medium" words (ٹائر، ہوا، پانی، افواہ)
+ *   L7 -> prefers "process" / restraint words (روکنا، تقسیم، وقفہ)
+ *   L8 -> prefers "state" / logic words (منطق، سچ، ثبوت)
+ */
+function pickVocabularyForLaw(
+  constraintId: ConstraintId,
+  wordProperties: WordPropertyEntry[]
+): {
+  primary?: WordPropertyEntry;
+  force?: WordPropertyEntry;
+  container?: WordPropertyEntry;
+  medium?: WordPropertyEntry;
+  process?: WordPropertyEntry;
+  state?: WordPropertyEntry;
+} {
+  const force = wordProperties.find((w) => w.profile.type === 'force');
+  const container = wordProperties.find((w) => w.profile.type === 'container');
+  const medium = wordProperties.find((w) => w.profile.type === 'medium');
+  const process = wordProperties.find((w) => w.profile.type === 'process');
+  const state = wordProperties.find((w) => w.profile.type === 'state');
+
+  let primary: WordPropertyEntry | undefined;
+  switch (constraintId) {
+    case 'L1':
+      primary = process || container || wordProperties[0];
+      break;
+    case 'L2':
+      primary = force || medium || wordProperties[0];
+      break;
+    case 'L3':
+      primary = medium || force || wordProperties[0];
+      break;
+    case 'L4':
+      primary = wordProperties.find((w) => w.profile.domain === 'optical') || state || medium || wordProperties[0];
+      break;
+    case 'L5':
+      primary = container || wordProperties[0];
+      break;
+    case 'L6':
+      primary = container || medium || force || wordProperties[0];
+      break;
+    case 'L7':
+      primary = process || state || wordProperties[0];
+      break;
+    case 'L8':
+      primary = wordProperties.find((w) => w.profile.domain === 'logical') || state || medium || wordProperties[0];
+      break;
+  }
+
+  return { primary, force, container, medium, process, state };
+}
+
+/**
+ * Weaves a SINGLE narrative step strictly for ONE law in the derivation path,
+ * substituting semantic properties and pronouns from `wordProperties` only as vocabulary.
+ */
+function weaveSingleLawStep(
+  step: DerivationStep,
+  index: number,
+  total: number,
+  fact: ParsedFact,
+  wordProperties: WordPropertyEntry[],
+  domain: SemanticDomain,
+  unknownCauseFlag?: string
+): WovenNarrativeStage {
+  const law = FUNDAMENTAL_LAWS[step.bitIndex];
+  const transition = getTransitionForIndex(index, total);
+  const vocab = pickVocabularyForLaw(step.constraintId, wordProperties);
+  const { force, container, medium, process, state, primary } = vocab;
+
+  const isFirst = index === 0;
+  const isLast = index === total - 1 && total > 1;
+  const stagePrefixUr = isFirst ? 'بنیادی محرک' : isLast ? 'حتمی نتیجہ' : 'اندرونی عمل';
+  const stagePrefixEn = isFirst ? 'Primary Driver' : isLast ? 'Final Outcome' : 'Internal Mechanism';
+
+  let headingUr = `${stagePrefixUr} — ${law.nameUr}`;
+  let headingEn = `${stagePrefixEn} — ${law.nameEn}`;
+  let paragraphUr = step.proofUr;
+  let paragraphEn = step.proofEn;
+
+  switch (step.constraintId) {
+    case 'L2': {
+      if (unknownCauseFlag) {
+        const targetUr = container ? container.word : fact.subject;
+        const targetEn = container ? container.english : fact.subject;
+        const insideUr = container?.profile.internalMediumUr || medium?.word || 'اندرونی ذرات';
+        const insideEn = container?.profile.internalMediumEn || medium?.english || 'the internal particles';
+        headingUr = `${stagePrefixUr} — توانائی کی منتقلی`;
+        headingEn = `${stagePrefixEn} — Energy Transfer`;
+        paragraphUr = `اگرچہ ${unknownCauseFlag} لغت میں ایک نامعلوم محرک (x) ہے، لیکن بقائے توانائی کا قانون لازم قرار دیتا ہے کہ یہ ${targetUr} کے اندر توانائی منتقل کر کے ${insideUr} کو حرکت اور پھیلاؤ پر آمادہ کرے۔`;
+        paragraphEn = `although ${unknownCauseFlag} is an unknown driver (x), energy conservation requires that it transfers energy into ${targetEn}, energizing ${insideEn} toward expansion.`;
+      } else if (force && container && domain === 'thermal') {
+        const insideUr = container.profile.internalMediumUr || medium?.word || 'اندرونی ہوا کے ذرات';
+        const insideEn = container.profile.internalMediumEn || medium?.english || 'the trapped air particles';
+        headingUr = `${stagePrefixUr} — حرارتی توانائی`;
+        headingEn = `${stagePrefixEn} — Thermal Energy`;
+        paragraphUr = `جب بیرونی ${force.word} ${container.word} تک پہنچتی ہے تو ${force.profile.pronounUr} ${insideUr} کو تیزی سے متحرک کر دیتی ہے اور ان کی اندرونی توانائی بڑھا دیتی ہے۔`;
+        paragraphEn = `when external ${force.english} reaches the ${container.english}, ${force.profile.pronounEn} energizes ${insideEn} and raises their internal kinetic motion.`;
+      } else if (force && domain === 'emotional') {
+        headingUr = `${stagePrefixUr} — جذباتی توانائی کا ابال`;
+        headingEn = `${stagePrefixEn} — Surge of Emotional Energy`;
+        paragraphUr = `${force.word} ایک تیز جذباتی توانائی کی صورت میں ابھرتا ہے جو ذہن اور اعصاب میں فوری حرارت و اشتعال پیدا کر دیتا ہے۔`;
+        paragraphEn = `${force.english} rises as an intense burst of emotional energy, rapidly charging attention and nervous tension.`;
+      } else if (force) {
+        headingUr = `${stagePrefixUr} — توانائی کا اخراج و منتقلی`;
+        headingEn = `${stagePrefixEn} — Energy Input & Conversion`;
+        paragraphUr = `${force.word} نظام میں بنیادی توانائی فراہم کرتا ہے، کیونکہ ${force.profile.propertyUr}، اور یہ توانائی ضائع ہونے کے بجائے اندرونی حرکت میں ڈھل جاتی ہے۔`;
+        paragraphEn = `${force.english} supplies the primary energy input—${lowerFirst(force.profile.propertyEn)}—which converts directly into internal activity.`;
+      }
+      break;
+    }
+
+    case 'L6': {
+      if (container && (domain === 'thermal' || container.word === 'ٹائر')) {
+        const containerPronoun = obliqueUr(container.profile.pronounUr);
+        headingUr = `${stagePrefixUr} — بڑھتا اندرونی دباؤ`;
+        headingEn = `${stagePrefixEn} — Rising Internal Pressure`;
+        paragraphUr = `چونکہ ${container.word} ایک ${container.profile.propertyUr}، اس لیے ${containerPronoun} میں پھیلتی ہوئی ہوا کو باہر نکلنے کا راستہ نہیں ملتا اور اندرونی دیواروں پر دباؤ زیادہ سے کم کی سمت مسلسل بڑھتا جاتا ہے۔`;
+        paragraphEn = `because the ${container.english} is ${lowerFirst(container.profile.propertyEn)}, expanding air cannot escape ${container.profile.pronounEn}, driving a steep high-to-low pressure gradient against its walls.`;
+      } else if ((domain === 'social' || fact.scale === 'macro') && (medium || force)) {
+        const subjectUr = force?.word || fact.subject;
+        const containerUr = container ? obliqueUr(container.profile.pronounUr) : 'اجتماعی فضا';
+        const mediumUr = medium?.word || 'غیر مصدقہ اطلاع';
+        headingUr = `${stagePrefixUr} — تیز دباؤ اور بہاؤ`;
+        headingEn = `${stagePrefixEn} — High-to-Low Gradient Flow`;
+        paragraphUr = `معلومات کے خلا اور غیر یقینی کیفیت کے باعث ${subjectUr} ${mediumUr} کے راستے ${containerUr} میں زیادہ ارتکاز سے کم مزاحمت والی سمت تیز بہاؤ کے ساتھ پھیلتا ہے۔`;
+        paragraphEn = `driven by gaps of uncertainty, ${force?.english || fact.subject} surges via ${medium?.english || 'unverified reports'} from high concentration into unfilled minds.`;
+      } else if (force && domain === 'emotional') {
+        headingUr = `${stagePrefixUr} — اندرونی جذباتی دباؤ`;
+        headingEn = `${stagePrefixEn} — Internal Pressure Gradient`;
+        paragraphUr = `یہ جمع شدہ توانائی ذہن کے اندر شدید دباؤ پیدا کرتی ہے جو کم مزاحمت والی سمت — یعنی فوری بے قابو ردِعمل — کی طرف باہر نکلنا چاہتی ہے۔`;
+        paragraphEn = `this accumulated energy builds steep mental pressure seeking immediate discharge along the path of least resistance.`;
+      } else if (primary) {
+        headingUr = `${stagePrefixUr} — بہاؤ اور دباؤ کا فرق`;
+        headingEn = `${stagePrefixEn} — Flow & Pressure Gradient`;
+        paragraphUr = `${primary.word} کے اندر ارتکاز کا فرق فطری طور پر زیادہ دباؤ سے کم دباؤ کی سمت حرکت پیدا کرتا ہے۔`;
+        paragraphEn = `a concentration gradient across ${primary.english} drives natural flow from high pressure toward lower resistance.`;
+      }
+      break;
+    }
+
+    case 'L1': {
+      if (container && (domain === 'thermal' || container.word === 'ٹائر' || process?.word === 'پھٹنا')) {
+        const containerPronoun = obliqueUr(container.profile.pronounUr);
+        headingUr = `${stagePrefixUr} — توازن کا ٹوٹنا اور ردِعمل`;
+        headingEn = `${stagePrefixEn} — Threshold Failure & Reaction`;
+        paragraphUr = `جب یہ بڑھتا ہوا دباؤ ${containerPronoun} کی برداشت کی آخری حد پار کر لیتا ہے، تو فطری توازن بحال کرنے کے لیے اندرونی ہوا شدت سے باہر نکلتی ہے اور ${container.word} پھٹ جاتا ہے۔`;
+        paragraphEn = `once mounting pressure exceeds the tensile limit of ${container.profile.pronounEn}, trapped air discharges violently to restore equilibrium and the ${container.english} bursts.`;
+      } else if (domain === 'emotional' && force) {
+        headingUr = `${stagePrefixUr} — ذہنی توازن کی بحالی`;
+        headingEn = `${stagePrefixEn} — Restored Behavioral Equilibrium`;
+        paragraphUr = `جب اشتعال کے مقابل شعوری مزاحمت اور توازن قائم ہو جاتا ہے تو ${force.word} کا اندھا دھند ردِعمل تھم جاتا ہے اور اعصابی استحکام لوٹ آتا ہے۔`;
+        paragraphEn = `once deliberate counter-balance meets the impulse, reactive momentum settles and stable composure returns.`;
+      } else if (process) {
+        headingUr = `${stagePrefixUr} — عملی حرکت اور ردِعمل`;
+        headingEn = `${stagePrefixEn} — Motion & Counter-Reaction`;
+        paragraphUr = `جمع شدہ قوت آخرکار ${process.word} کی صورت میں ظاہر ہوتی ہے، جہاں ${process.profile.propertyUr}۔`;
+        paragraphEn = `accumulated force resolves through ${process.english}—${lowerFirst(process.profile.propertyEn)}.`;
+      }
+      break;
+    }
+
+    case 'L3': {
+      if (force && (medium || domain === 'social')) {
+        headingUr = `${stagePrefixUr} — غیر مرئی ربط اور لہر`;
+        headingEn = `${stagePrefixEn} — Invisible Induction & Resonance`;
+        paragraphUr = `${force.word} ${medium ? `${medium.word} کے واسطے سے ` : ''}ایک غیر مرئی لہر کی طرح افراد کے درمیان رابطے کے راستوں پر سفر کرتا ہے اور ایک ذہن کی بے چینی کو دوسرے ذہن تک منتقل کر دیتا ہے۔`;
+        paragraphEn = `${force.english} propagates${medium ? ` through ${medium.english}` : ''} like an invisible wave along connected links, transferring urgency from one mind to another.`;
+      } else if (primary) {
+        headingUr = `${stagePrefixUr} — باہمی ربط اور اثر`;
+        headingEn = `${stagePrefixEn} — Connection & Induction`;
+        paragraphUr = `${primary.word} کے ذریعے اثر ایک نقطے سے دوسرے نقطے تک موجود رابطے کے راستے پر منتقل ہوتا ہے۔`;
+        paragraphEn = `influence transmits through ${primary.english} across an active connecting pathway.`;
+      }
+      break;
+    }
+
+    case 'L5': {
+      if (container && (domain === 'social' || fact.scale === 'macro')) {
+        headingUr = `${stagePrefixUr} — اجتماعی ساخت اور باہمی بندھن`;
+        headingEn = `${stagePrefixEn} — Collective Social Bonding`;
+        paragraphUr = `چونکہ ${container.word} ${container.profile.propertyUr}، اس لیے انفرادی ردِعمل الگ تھلگ نہیں رہتا بلکہ باہمی میل جول سے ایک طاقتور اجتماعی لہر میں ڈھل جاتا ہے۔`;
+        paragraphEn = `because ${container.english} is ${lowerFirst(container.profile.propertyEn)}, individual reactions fuse through mutual bonds into an amplified collective pattern.`;
+      } else if (container) {
+        headingUr = `${stagePrefixUr} — مرکب ساخت اور بندھن`;
+        headingEn = `${stagePrefixEn} — Structural Synthesis`;
+        paragraphUr = `${container.word} کے اجزاء باہم جڑ کر ایک بند اور مربوط ساخت بناتے ہیں جو اندرونی قوت کو یکجا رکھتی ہے۔`;
+        paragraphEn = `the parts of ${container.english} bond into a unified composite structure that confines internal forces.`;
+      }
+      break;
+    }
+
+    case 'L4': {
+      headingUr = `${stagePrefixUr} — زاویۂ نظر اور انعطاف`;
+      headingEn = `${stagePrefixEn} — Perspective & Optical Refraction`;
+      paragraphUr = `${primary ? primary.word : fact.subject} کا ادراک زاویۂ نظر اور واسطے کے تابع ہوتا ہے؛ رخ اور توجہ بدلنے سے اثر کی شدت اور سمت تبدیل ہو جاتی ہے۔`;
+      paragraphEn = `how ${primary ? primary.english : fact.subject} is perceived depends on viewing angle and medium; shifting the angle redirects its impact.`;
+      break;
+    }
+
+    case 'L7': {
+      const actUr = process ? obliqueVerbUr(process.word) : 'روکنے';
+      headingUr = `${stagePrefixUr} — شعوری وقفہ اور تقسیم`;
+      headingEn = `${stagePrefixEn} — Discrete Steps & Pause`;
+      paragraphUr = `${actUr} کا شعوری عمل مسلسل بہاؤ یا تیز جذباتی رفتار کو چھوٹے، قابلِ کنٹرول وقفوں اور واضح حدود میں تقسیم کر دیتا ہے۔`;
+      paragraphEn = `deliberate segmentation breaks continuous momentum into discrete pauses and bounded, controllable steps.`;
+      break;
+    }
+
+    case 'L8': {
+      const logicWordUr = state?.word || medium?.word || 'منطق';
+      const logicWordEn = state?.english || medium?.english || 'logic';
+      headingUr = `${stagePrefixUr} — منطقی جانچ اور تصدیق`;
+      headingEn = `${stagePrefixEn} — Logical Audit & Verification`;
+      paragraphUr = `${logicWordUr} فوری اور غیر مصدقہ ردِعمل کے بجائے سبب، ثبوت اور ممکنہ انجام کو سچ اور جھوٹ کے قطعی معیار پر پرکھتی ہے۔`;
+      paragraphEn = `${logicWordEn} audits the trigger, evidence, and consequences against clear binary truth criteria before reaction occurs.`;
+      break;
+    }
+  }
+
+  return {
+    index: index + 1,
+    stage: isFirst ? 'cause' : isLast ? 'effect' : 'mechanism',
+    transitionUr: transition.ur,
+    transitionEn: transition.en,
+    headingUr,
+    headingEn,
+    paragraphUr,
+    paragraphEn,
+    // STRICT PART 4F RULE: EXACTLY ONE LAW BADGE PER STEP
+    laws: [makeSingleLawBadge(step.bitIndex)],
+  };
+}
+
+/**
+ * PART 4F NEW WEAVER CONTRACT:
+ *   weaveFromDerivationPath(fact, derivationPath, wordProperties, counterBalance) -> NarrativeWeave
+ *
+ * Follows `derivationPath` as THE sole logic source of truth and uses `wordProperties`
+ * strictly for semantic vocabulary substitution.
+ */
+export function weaveFromDerivationPath(
+  fact: ParsedFact,
+  derivationPath: DerivationStep[],
+  wordProperties: WordPropertyEntry[],
+  counterBalance: CounterBalanceSolution,
+  meta?: {
+    unknownCauseFlag?: string;
+    violations?: ConstraintViolation[];
+    isImpossible?: boolean;
+    branchesExplored?: number;
+    derivedBits?: string;
+  }
+): NarrativeWeave {
+  const bundle = buildRoleBundleFromProperties(wordProperties);
+  const violations = meta?.violations ?? [];
+
+  // TEST E: Constraint Violation / Impossible Question — Do NOT render a violated derivation narrative!
+  if (violations.length > 0) {
+    const primaryV = violations[0];
+    const solutions: WovenSolutionItem[] = violations.map((v) => {
+      const law = FUNDAMENTAL_LAWS[v.lawNumber - 1];
+      return {
+        lawId: law.id,
+        lawShortUr: law.shortUr,
+        lawShortEn: law.shortEn,
+        binary: law.binary,
+        actionUr: v.correctionUr,
+        actionEn: v.correctionEn,
+      };
+    });
+
+    return {
+      stages: [],
+      practicalHeadlineUr: 'قانونی خلاف ورزی کی اصلاح کا عملی راستہ',
+      practicalHeadlineEn: 'How to Resolve the Constraint Violation',
+      practicalSolutions: solutions,
+      leadSummaryUr: meta?.isImpossible
+        ? `موجودہ فطری قوانین کے تحت ناممکن — ${primaryV.constraintId} کی خلاف ورزی شناخت ہوئی۔`
+        : `${violations.length} قانونی خلاف ورزی شناخت ہوئی (${primaryV.constraintId})۔`,
+      leadSummaryEn: meta?.isImpossible
+        ? `Impossible under current constraints — ${primaryV.constraintId} violation detected.`
+        : `${violations.length} constraint violation detected (${primaryV.constraintId}).`,
+      detectedContext: {
+        forceWord: bundle.force?.word,
+        containerWord: bundle.container?.word,
+        mediumWord: bundle.medium?.word,
+        processWord: bundle.process?.word,
+        domain: bundle.domain,
+      },
+    };
+  }
+
+  // STEP 1–4: Strictly 1 narrative stage per law in derivationPath, in exact path order
+  const stages: WovenNarrativeStage[] = derivationPath.map((step, i) =>
+    weaveSingleLawStep(
+      step,
+      i,
+      derivationPath.length,
+      fact,
+      wordProperties,
+      bundle.domain,
+      meta?.unknownCauseFlag
+    )
+  );
+
+  // STEP 5: Strict Assertion Check (catches any regression immediately)
+  const assertionError = assertNarrativeMatchesPath(stages, derivationPath);
+  const safeStages = assertionError ? [] : stages;
+
+  const practical = weavePracticalSolutions(bundle, counterBalance);
+  const pathStr = derivationPath.map((s) => s.constraintId).join(' → ');
+  const derivedBits = meta?.derivedBits || counterBalance.problemBits;
+
+  const leadSummaryUr = assertionError
+    ? `اندرونی استدلالی نقص: ${assertionError}`
+    : meta?.unknownCauseFlag && derivationPath.length > 0
+    ? `نامعلوم محرک (${meta.unknownCauseFlag}) کے باوجود قوانین سے راستہ اخذ ہوا: ${pathStr} (${derivedBits})۔`
+    : derivationPath.length > 0
+    ? `بیک ٹریکنگ تلاش (${meta?.branchesExplored ?? 0} شاخیں) سے منطقی راستہ اخذ ہوا: ${pathStr} (${derivedBits})۔`
+    : 'منطقی وضاحت کے لیے سوال درج کریں یا اوپر سے کوئی قانون فعال کریں۔';
+
+  const leadSummaryEn = assertionError
+    ? `Developer Assertion Error: ${assertionError}`
+    : meta?.unknownCauseFlag && derivationPath.length > 0
+    ? `Derived path ${pathStr} (${derivedBits}) directly from constraints despite unknown cause (${meta.unknownCauseFlag}).`
+    : derivationPath.length > 0
+    ? `Derived via constraint search (${meta?.branchesExplored ?? 0} branches): ${pathStr} (${derivedBits}).`
+    : 'Enter a question or toggle laws above to generate a woven explanation.';
+
+  return {
+    stages: safeStages,
+    practicalHeadlineUr: practical.headlineUr,
+    practicalHeadlineEn: practical.headlineEn,
+    practicalSolutions: practical.items,
+    leadSummaryUr,
+    leadSummaryEn,
+    assertionError: assertionError ?? undefined,
     detectedContext: {
       forceWord: bundle.force?.word,
       containerWord: bundle.container?.word,

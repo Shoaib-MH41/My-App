@@ -17,6 +17,10 @@ import {
 } from './engine/dictionary';
 import { toggleBitInMask } from './engine/laws';
 import { analyzeManualMask, analyzeQuery } from './engine/logicEngine';
+import {
+  loadCustomUrduRoots,
+  registerUnknownWordAsUrduRoot,
+} from './engine/numericRootAlgebra';
 import type {
   AnalysisResult,
   ClauseStage,
@@ -24,6 +28,7 @@ import type {
   Language,
   LawIndex,
   ScaleLevel,
+  UrduRootEntry,
 } from './types/octalogic';
 
 type ActiveTab = 'engine' | 'dictionary' | 'rules';
@@ -34,6 +39,9 @@ export default function App() {
   const [lang, setLang] = useState<Language>('ur');
   const [activeTab, setActiveTab] = useState<ActiveTab>('engine');
   const [dictionary, setDictionary] = useState<DictionaryEntry[]>(() => loadDictionary());
+  const [customUrduRoots, setCustomUrduRoots] = useState<UrduRootEntry[]>(() =>
+    loadCustomUrduRoots()
+  );
   const [query, setQuery] = useState<string>(INITIAL_QUERY);
   const [result, setResult] = useState<AnalysisResult>(() =>
     analyzeQuery(INITIAL_QUERY, loadDictionary(), 'analyze')
@@ -116,9 +124,21 @@ export default function App() {
     const nextDict = [newEntry, ...dictionary];
     updateDictionary(nextDict);
 
+    // Part 6B: Replace temporary 999x numeric code with a real 4-digit Urdu root code
+    const nextRoots = registerUnknownWordAsUrduRoot(word, bits, customUrduRoots);
+    setCustomUrduRoots(nextRoots);
+
     // Immediately re-evaluate current query so the newly learned word participates!
     const modeToRun = result.mode === 'verify' ? 'verify' : 'analyze';
     setResult(analyzeQuery(query, nextDict, modeToRun));
+  };
+
+  const handleCustomUrduRootsChange = (nextRoots: UrduRootEntry[]) => {
+    setCustomUrduRoots(nextRoots);
+    if (query.trim()) {
+      const modeToRun = result.mode === 'verify' ? 'verify' : 'analyze';
+      setResult(analyzeQuery(query, dictionary, modeToRun));
+    }
   };
 
   // Dictionary CRUD handlers
@@ -264,6 +284,11 @@ export default function App() {
               onToggleBit={handleToggleBit}
               onApplyCounterBalance={handleSetMask}
               onConfirmUnknownWord={handleConfirmUnknownWord}
+              onApplyUnknownGuess={(guessWord) => {
+                const updated = `${guessWord} میں ${query.replace(/\bx\b/gi, '').trim()}`.trim();
+                setQuery(updated);
+                setResult(analyzeQuery(updated, dictionary, 'analyze'));
+              }}
             />
           </>
         )}
@@ -272,6 +297,8 @@ export default function App() {
           <DictionaryManager
             dictionary={dictionary}
             lang={lang}
+            customUrduRoots={customUrduRoots}
+            onCustomUrduRootsChange={handleCustomUrduRootsChange}
             onAddEntry={handleAddEntry}
             onUpdateEntry={handleUpdateEntry}
             onDeleteEntry={handleDeleteEntry}

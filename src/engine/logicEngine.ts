@@ -18,7 +18,17 @@ import {
   isBitActive,
   maskToBits,
 } from './laws';
-import { weaveNaturalNarrative } from './languageWeaver';
+import { buildAlgebraicEquation } from './algebraicOperators';
+import { buildNumericSentenceEquation } from './numericRootAlgebra';
+import {
+  parseQuestionToFact,
+  searchConstraintDerivation,
+} from './constraintSolver';
+import {
+  extractWordProperties,
+  weaveFromDerivationPath,
+  weaveNaturalNarrative,
+} from './languageWeaver';
 import { resolveSemanticProfile } from './semanticProfiles';
 import type {
   AnalysisMode,
@@ -26,11 +36,14 @@ import type {
   BitwiseTraceStep,
   ClauseStage,
   CombinedSignatureState,
+  ConstraintId,
   CounterBalanceSolution,
+  DerivationStep,
   DictionaryEntry,
   EmergentCollective,
   FallacyIssue,
   InferenceStep,
+  LawCounterMapping,
   LawIndex,
   MatchedToken,
   OppositionResolution,
@@ -893,148 +906,195 @@ export function generateInferenceChain(
 }
 
 // ============================================================================
-// STEP 5 — SOLUTION / COUNTER-BALANCE GENERATOR
-// Compute Complementary Laws counter-balance and final "=" actionable equation.
+// PART 1 SECTION 5 + PART 4F.3 — COMPLEMENTARY LAWS TABLE LOOKUP (NO XOR!)
+// Counter-Balance is a SEPARATE derivation path retrieved from the table,
+// NEVER computed via bitwise XOR.
+// ============================================================================
+const COMPLEMENTARY_LAW_TABLE: Record<
+  ConstraintId,
+  { counterId: ConstraintId; actionHintUr: string; actionHintEn: string }
+> = {
+  L1: {
+    counterId: 'L8',
+    actionHintUr: 'ردِعمل یا توازن ٹوٹنے سے پہلے منطقی حد اور شرط کی تصدیق کریں',
+    actionHintEn: 'Verify structural thresholds and conditions before reaction occurs',
+  },
+  L2: {
+    counterId: 'L4',
+    actionHintUr: 'حرارتی یا حرکی توانائی کا زاویہ اور رخ محفوظ سمت میں موڑ دیں',
+    actionHintEn: 'Deflect or redirect incoming thermal/kinetic energy via perspective/shade',
+  },
+  L3: {
+    counterId: 'L4',
+    actionHintUr: 'غیر مرئی لہر یا جذباتی اثر کا رخ زاویۂ نظر بدل کر موڑیں',
+    actionHintEn: 'Refract spreading invisible influence by shifting angle and framing',
+  },
+  L4: {
+    counterId: 'L8',
+    actionHintUr: 'ظاہری زاویے کو قطعی ثبوت اور منطقی معیار سے پرکھیں',
+    actionHintEn: 'Anchor subjective framing with objective binary verification',
+  },
+  L5: {
+    counterId: 'L7',
+    actionHintUr: 'اجتماعی یا بند مرکب دباؤ کو الگ الگ محفوظ اجزاء میں تقسیم کریں',
+    actionHintEn: 'Decompose rigid or collective bonds into isolated bounded units',
+  },
+  L6: {
+    counterId: 'L7',
+    actionHintUr: 'بڑھتے دباؤ یا تیز بہاؤ کو چھوٹے، قابلِ کنٹرول حصوں اور وقفوں میں بانٹیں',
+    actionHintEn: 'Partition high-to-low pressure flow into discrete safe steps or limits',
+  },
+  L7: {
+    counterId: 'L5',
+    actionHintUr: 'بکھرے ہوئے حصوں کو تعمیری وحدت اور منظم ڈھانچے میں جوڑیں',
+    actionHintEn: 'Synthesize fragmented discrete units into constructive structure',
+  },
+  L8: {
+    counterId: 'L4',
+    actionHintUr: 'خشک منطقی شرط کو وسیع تناظر اور متوازن زاویے کے ساتھ جانچیں',
+    actionHintEn: 'Pair strict binary scrutiny with broader contextual perspective',
+  },
+};
+
+const COUNTER_PATH_PRIORITY: Record<ConstraintId, number> = {
+  L7: 1,
+  L4: 2,
+  L8: 3,
+  L5: 4,
+  L6: 5,
+  L3: 6,
+  L2: 7,
+  L1: 8,
+};
+
+function constraintIdToIndex(id: ConstraintId): LawIndex {
+  return (parseInt(id.slice(1), 10) - 1) as LawIndex;
+}
+
+function indexToConstraintId(idx: LawIndex): ConstraintId {
+  return `L${idx + 1}` as ConstraintId;
+}
+
+// ============================================================================
+// STEP 5 — SOLUTION / COUNTER-BALANCE GENERATOR (TWO-PATH TABLE LOOKUP, NO XOR)
 // ============================================================================
 export function generateCounterBalance(
-  combined: Pick<CombinedSignatureState, 'activeMask' | 'scale' | 'emergent' | 'negationTriggers'>
+  combined: Pick<CombinedSignatureState, 'activeMask' | 'scale' | 'emergent' | 'negationTriggers'>,
+  derivationPath: DerivationStep[] = []
 ): CounterBalanceSolution {
   const { activeMask, scale, emergent, negationTriggers } = combined;
   const hasNegation = negationTriggers.length > 0;
 
-  if (activeMask === 0) {
+  // Determine Problem Path from Part 4 Derivation Path (primary) or active switchboard bits (manual fallback)
+  const problemPath: ConstraintId[] =
+    derivationPath.length > 0
+      ? derivationPath.map((s) => s.constraintId)
+      : getActiveLawIndices(activeMask).map(indexToConstraintId);
+
+  const problemMask =
+    derivationPath.length > 0
+      ? derivationPath.reduce((acc, s) => (acc | FUNDAMENTAL_LAWS[s.bitIndex].mask) & 0xff, 0)
+      : activeMask & 0xff;
+  const problemBits = maskToBits(problemMask);
+
+  if (problemPath.length === 0) {
     return {
       counterMask: 0b00000001,
       counterBits: '00000001',
       counterLawIndices: [7],
+      problemPath: [],
+      counterPath: ['L8'],
+      problemBits: '00000000',
+      lawCounterMappings: [],
       headlineUr: 'بنیادی منطقی جانچ (قانون 8) سے آغاز کریں',
       headlineEn: 'Initialize with Information & Logic (Law 8)',
       strategyStepsUr: ['کوئی فعال قانون منتخب نہیں؛ تجزیے کے لیے سوئچ بورڈ سے کم از کم ایک قانون فعال کریں یا سوال درج کریں۔'],
       strategyStepsEn: ['No laws are active. Toggle a law switch or enter a question to compute equilibrium.'],
-      balancedEquation: '00000000 + 00000001 = 00000001 (Verify)',
+      balancedEquation: 'Problem: 00000000  |  Counter: 00000001 (L8)',
       netResultBits: '00000001',
     };
   }
 
-  let counterMask = 0;
+  // Table lookup: map every law in the Problem Path to its Complementary Law (zero XOR!)
+  const lawCounterMappings: LawCounterMapping[] = [];
+  const counterSet = new Set<ConstraintId>();
   const strategyUr: string[] = [];
   const strategyEn: string[] = [];
 
-  const hasL1 = isBitActive(activeMask, 0);
-  const hasL2 = isBitActive(activeMask, 1);
-  const hasL3 = isBitActive(activeMask, 2);
-  const hasL4 = isBitActive(activeMask, 3);
-  const hasL5 = isBitActive(activeMask, 4);
-  const hasL6 = isBitActive(activeMask, 5);
-  const hasL8 = isBitActive(activeMask, 7);
+  for (const pId of problemPath) {
+    const pIdx = constraintIdToIndex(pId);
+    const pLaw = FUNDAMENTAL_LAWS[pIdx];
+    const tableEntry = COMPLEMENTARY_LAW_TABLE[pId];
+    const cId = tableEntry.counterId;
+    const cIdx = constraintIdToIndex(cId);
+    const cLaw = FUNDAMENTAL_LAWS[cIdx];
 
-  if (hasL6) {
-    counterMask |= 0b00000010; // Law 7
+    counterSet.add(cId);
+    lawCounterMappings.push({
+      problemLawId: pId,
+      problemLawNumber: pLaw.id,
+      problemShortUr: pLaw.shortUr,
+      problemShortEn: pLaw.shortEn,
+      counterLawId: cId,
+      counterLawNumber: cLaw.id,
+      counterShortUr: cLaw.shortUr,
+      counterShortEn: cLaw.shortEn,
+      actionHintUr: tableEntry.actionHintUr,
+      actionHintEn: tableEntry.actionHintEn,
+    });
+
     strategyUr.push(
-      'قانون 7 (کوانٹم اور تقسیم) نافذ کریں: مسلسل دباؤ یا تیز بہاؤ (Law 6: 1 -> 0) کو چھوٹے، قابلِ کنٹرول حصوں، وقفوں یا محفوظ اخراج (Valve/Steps) میں بانٹیں۔'
+      `${pId} (${pLaw.shortUr}) کے مقابل ${cId} (${cLaw.shortUr}): ${tableEntry.actionHintUr}۔`
     );
     strategyEn.push(
-      'Apply Law 7 (Quanta & Steps): Partition high-pressure flow (Law 6: 1 -> 0) into discrete, bounded units or controlled release intervals.'
+      `Counter ${pId} (${pLaw.shortEn}) with ${cId} (${cLaw.shortEn}): ${tableEntry.actionHintEn}.`
     );
   }
 
-  if (hasL3) {
-    counterMask |= 0b00010000; // Law 4
+  // Rule C macro emergence safeguard: ensure L8 (Verification) is included on macro cascades
+  if ((emergent.triggered || scale === 'macro') && !counterSet.has('L8')) {
+    counterSet.add('L8');
     strategyUr.push(
-      'قانون 4 (بصارت اور زاویہ) نافذ کریں: غیر مرئی نفسیاتی یا موجی اثر (Law 3: A <-> B) کا سیدھا مقابلہ کرنے کے بجائے زاویۂ نظر اور توجہ کا رخ موڑ دیں (Refraction)۔'
+      'قانون 8 (منطق اور ثنائی تصدیق) شامل کریں: اجتماعی لہر یا افواہ کی کڑی توڑنے کے لیے ہر دعوے کو قطعی ثبوت پر پرکھیں۔'
     );
     strategyEn.push(
-      'Apply Law 4 (Optics & Perspective): Refract and redirect invisible spreading waves (Law 3: A <-> B) by shifting framing, focus, or angle of incidence.'
+      'Include Law 8 (Information & Logic): Gate every collective signal through binary proof verification.'
     );
   }
 
-  if (hasL2 && !hasL5) {
-    counterMask |= 0b00001000; // Law 5
-    strategyUr.push(
-      'قانون 5 (ملاپ اور تعمیری ترکیب) نافذ کریں: زائد توانائی یا حرارت (Law 2) کو ضائع یا دھماکہ خیز بننے کے بجائے کسی تعمیری ڈھانچے یا محفوظ کھپت میں جذب کریں۔'
-    );
-    strategyEn.push(
-      'Apply Law 5 (Synthesis & Bonding): Channel surplus kinetic/thermal energy (Law 2) into constructive structure or absorption rather than destructive release.'
-    );
-  } else if (hasL2 && hasL5) {
-    counterMask |= 0b00000010; // Law 7
-    strategyUr.push(
-      'قانون 7 (مقررہ حد اور وقفہ) نافذ کریں: جب توانائی (L2) کسی بند ساخت (L5) کے اندر جمع ہو تو حدِ برداشت سے پہلے دباؤ کی تدریجی تقسیم ضروری ہے۔'
-    );
-    strategyEn.push(
-      'Apply Law 7 (Threshold & Steps): When energy (L2) accumulates inside a bonded container (L5), enforce stepped thermal/pressure limits before threshold rupture.'
-    );
-  }
+  // Order the Counter Path deterministically (e.g. L2 -> L6 -> L1 produces Counter Path L7 -> L4 -> L8)
+  const counterPath = Array.from(counterSet).sort(
+    (a, b) => COUNTER_PATH_PRIORITY[a] - COUNTER_PATH_PRIORITY[b]
+  );
 
-  if (hasL1 && !hasL6 && !hasL2) {
-    counterMask |= 0b00000010; // Law 7
-    strategyUr.push(
-      'قانون 7 (قدمچے) نافذ کریں: تیز رفتار یا جمود (Law 1) کو اچانک جھٹکے کے بجائے بتدریج مرحلہ وار توازن میں لائیں۔'
-    );
-    strategyEn.push(
-      'Apply Law 7 (Quanta & Steps): Modulate inertia and momentum (Law 1) incrementally rather than via abrupt shock.'
-    );
-  }
+  const counterLawIndices: LawIndex[] = counterPath.map(constraintIdToIndex);
+  const counterMask = counterLawIndices.reduce<number>(
+    (acc, idx) => (acc | FUNDAMENTAL_LAWS[idx].mask) & 0xff,
+    0
+  );
+  const counterBits = maskToBits(counterMask);
 
-  if (emergent.triggered || (hasL3 && hasL8) || (scale === 'macro' && hasL6)) {
-    counterMask |= 0b00000001; // Law 8
-    strategyUr.push(
-      'قانون 8 (منطق اور ثنائی تصدیق) نافذ کریں: اجتماعی لہر یا افواہ کی کڑی توڑنے کے لیے ہر دعوے کو قطعی ثبوت (IF 1 THEN Verified) کی کسوٹی پر پرکھیں۔'
-    );
-    strategyEn.push(
-      'Apply Law 8 (Information & Logic): Break collective rumor amplification by gating every signal through binary proof verification (IF 1 THEN Verified).'
-    );
-  }
-
-  if (hasL4 && !hasL8) {
-    counterMask |= 0b00000001;
-    strategyUr.push(
-      'قانون 8 (منطق) نافذ کریں: محض ظاہری زاویے (Law 4) کو منطقی شرط اور ثبوت سے مضبوط کریں۔'
-    );
-    strategyEn.push(
-      'Apply Law 8 (Logic): Ground perspective shifts (Law 4) with objective binary criteria.'
-    );
-  }
-
-  if (counterMask === 0) {
-    const activeIndices = getActiveLawIndices(activeMask);
-    for (const idx of activeIndices) {
-      const counterIdx = FUNDAMENTAL_LAWS[idx].counterLawIndex;
-      counterMask |= FUNDAMENTAL_LAWS[counterIdx].mask;
-      strategyUr.push(FUNDAMENTAL_LAWS[idx].counterReasonUr);
-      strategyEn.push(FUNDAMENTAL_LAWS[idx].counterReasonEn);
-    }
-  }
-
-  if (hasL1 && hasL2 && hasL6 && !isBitActive(counterMask, 7)) {
-    counterMask |= 0b00000001;
-    strategyUr.push(
-      'قانون 8 (منطقی جانچ) شامل کریں: ردِعمل سے پہلے سبب اور نتیجے کی شرطیہ تصدیق جذباتی اشتعال کو غیر مؤثر کر دیتی ہے۔'
-    );
-    strategyEn.push(
-      'Engage Law 8 (Logic Verification): Auditing cause-effect conditions before reacting neutralizes impulsive escalation.'
-    );
-  }
-
-  const counterLawIndices = getActiveLawIndices(counterMask);
-  const netResult = (activeMask ^ counterMask) & 0xff;
-  const counterNamesUr = counterLawIndices.map((i) => `L${i + 1}:${FUNDAMENTAL_LAWS[i].shortUr}`).join(' + ');
-  const counterNamesEn = counterLawIndices.map((i) => `L${i + 1}:${FUNDAMENTAL_LAWS[i].shortEn}`).join(' + ');
+  const counterNamesUr = counterLawIndices.map((i) => `L${i + 1}:${FUNDAMENTAL_LAWS[i].shortUr}`).join(' → ');
+  const counterNamesEn = counterLawIndices.map((i) => `L${i + 1}:${FUNDAMENTAL_LAWS[i].shortEn}`).join(' → ');
 
   return {
     counterMask,
-    counterBits: maskToBits(counterMask),
+    counterBits,
     counterLawIndices,
+    problemPath,
+    counterPath,
+    problemBits,
+    lawCounterMappings,
     headlineUr: hasNegation
-      ? `توازن کا حل: ${counterNamesUr} کے ذریعے محفوظ ضبط اور اعتدال`
-      : `تکمیلی منطقی حل (Counter-Balance): ${counterNamesUr}`,
+      ? `توازن کا تکمیلی راستہ: ${counterNamesUr}`
+      : `تکمیلی راستہ (Counter Path): ${counterNamesUr}`,
     headlineEn: hasNegation
-      ? `Equilibrium Strategy: Regulated Restraint via ${counterNamesEn}`
-      : `Complementary Counter-Balance: ${counterNamesEn}`,
+      ? `Equilibrium Counter Path: ${counterNamesEn}`
+      : `Complementary Counter Path: ${counterNamesEn}`,
     strategyStepsUr: strategyUr,
     strategyStepsEn: strategyEn,
-    balancedEquation: `[${maskToBits(activeMask)}] XOR [${maskToBits(counterMask)}] = [${maskToBits(netResult)}] (Equilibrium)`,
-    netResultBits: maskToBits(netResult),
+    balancedEquation: `Problem: ${problemPath.join(' → ')} [${problemBits}]  |  Counter: ${counterPath.join(' → ')} [${counterBits}]`,
+    netResultBits: counterBits,
   };
 }
 
@@ -1273,35 +1333,142 @@ export function analyzeQuery(
   // STEP 4: Chained Inference Chain Generator (Cause -> Mechanism -> Effect)
   const inferenceChain = generateInferenceChain(combined, matchedTokens);
 
-  // STEP 5: Solution / Counter-Balance Generator
-  const counterBalance = generateCounterBalance(combined);
+  // PART 4: Constraint-Based Symbolic Reasoning & Backtracking Search Engine
+  const parsedFact = parseQuestionToFact(
+    inputText,
+    matchedTokens,
+    combined.scale,
+    combined.negationTriggers
+  );
+  const constraintSearch = searchConstraintDerivation(parsedFact);
 
-  // PART 3: Natural Language & Semantic Weaver
-  const narrative = weaveNaturalNarrative(matchedTokens, combined, counterBalance);
+  // If zero dictionary tokens matched (pure out-of-vocabulary query), allow derived constraint mask to drive the register
+  const effectiveMask =
+    combined.activeMask !== 0 ? combined.activeMask : constraintSearch.derivedMask;
+  const effectiveBits = maskToBits(effectiveMask);
+  const effectiveCombined: CombinedSignatureState =
+    effectiveMask === combined.activeMask
+      ? combined
+      : {
+          ...combined,
+          activeMask: effectiveMask,
+          activeBits: effectiveBits,
+        };
 
-  // STEP 6: Verify Mode (when invoked)
-  const verification =
-    mode === 'verify'
-      ? verifyLogicBalance(inputText, matchedTokens, combined)
-      : undefined;
+  // STEP 5: Counter-Balance Generator (Part 4F.3: Table Lookup from Derivation Path, NO XOR)
+  const counterBalance = generateCounterBalance(
+    effectiveCombined,
+    constraintSearch.derivationPath
+  );
+
+  // PART 4F: Path-Driven Narrative Realignment Bridge
+  // Passes ONLY (fact, derivationPath, wordProperties) — dictionary signatures are stripped.
+  const wordProperties = extractWordProperties(matchedTokens);
+  const narrative = weaveFromDerivationPath(
+    parsedFact,
+    constraintSearch.derivationPath,
+    wordProperties,
+    counterBalance,
+    {
+      unknownCauseFlag: constraintSearch.unknownCauseFlag,
+      violations: constraintSearch.violations,
+      isImpossible: constraintSearch.isImpossible,
+      branchesExplored: constraintSearch.branchesExplored,
+      derivedBits: constraintSearch.derivedBits,
+    }
+  );
+
+  // PART 5: Universal Algebraic Operators & Display-Only Equation Builder (x, >>, ⟳)
+  const algebraicEquation = buildAlgebraicEquation(
+    parsedFact,
+    constraintSearch.derivationPath,
+    wordProperties,
+    dictionary,
+    constraintSearch.violations
+  );
+
+  // PART 6: Numeric Root & Pattern Algebra (Urdu-Only Prototype — Additive)
+  const numericEquation = buildNumericSentenceEquation(
+    inputText,
+    constraintSearch.derivationPath,
+    dictionary
+  );
+
+  // STEP 6: Verify Mode (Part 2 checks + Part 4 Constraint Violations unified)
+  let verification: VerificationReport | undefined;
+  if (mode === 'verify') {
+    const baseVerification = verifyLogicBalance(inputText, matchedTokens, effectiveCombined);
+    const mergedIssues: FallacyIssue[] = [...baseVerification.issues];
+
+    for (const cv of constraintSearch.violations) {
+      const alreadyReported = mergedIssues.some((iss) => iss.lawViolated === cv.lawNumber);
+      if (!alreadyReported) {
+        const mappedCode: FallacyIssue['code'] =
+          cv.lawNumber === 1
+            ? 'ACTION_WITHOUT_REACTION'
+            : cv.lawNumber === 2
+            ? 'CONSERVATION_VIOLATION'
+            : cv.lawNumber === 6
+            ? 'UNBOUNDED_PRESSURE'
+            : cv.lawNumber === 8
+            ? 'DIRECT_CONTRADICTION'
+            : 'NO_CAUSE';
+
+        mergedIssues.push({
+          code: mappedCode,
+          lawViolated: cv.lawNumber,
+          titleUr: `${cv.constraintId} (${cv.nameUr}) کی خلاف ورزی`,
+          titleEn: `Constraint Violation: ${cv.constraintId} (${cv.nameEn})`,
+          explanationUr: `${cv.explanationUr} (${cv.actualUr})`,
+          explanationEn: `${cv.explanationEn} (${cv.actualEn})`,
+          correctionUr: cv.correctionUr,
+          correctionEn: cv.correctionEn,
+        });
+      }
+    }
+
+    const isBalanced = mergedIssues.length === 0 && effectiveMask !== 0;
+    verification = {
+      isBalanced,
+      verdictUr: isBalanced
+        ? baseVerification.verdictUr
+        : constraintSearch.isImpossible
+        ? `موجودہ قوانین کے تحت ناممکن — ${mergedIssues.length} قانونی خلاف ورزی کی نشاندہی`
+        : `توازن میں خلل پایا گیا — ${mergedIssues.length} منطقی/فطری خلاف ورزی کی نشاندہی`,
+      verdictEn: isBalanced
+        ? baseVerification.verdictEn
+        : constraintSearch.isImpossible
+        ? `Impossible under current constraints — ${mergedIssues.length} violation detected`
+        : `Equilibrium Broken — ${mergedIssues.length} Logical/Physical Violation Detected`,
+      issues: mergedIssues,
+      balanceEquation: isBalanced
+        ? baseVerification.balanceEquation
+        : `Constraints[${constraintSearch.derivedBits}] => VIOLATION (${mergedIssues.length})`,
+    };
+  }
 
   const causeLabel = `Cause(${maskToBits(combined.causeMask)})`;
   const mechLabel = combined.mechanismMask ? `Mech(${maskToBits(combined.mechanismMask)})` : '';
   const effLabel = combined.effectMask
     ? `Effect(${maskToBits(combined.effectMask)})`
-    : `State(${combined.activeBits})`;
+    : `State(${effectiveBits})`;
 
-  const equationDisplay = mechLabel
-    ? `${causeLabel} -> ${mechLabel} -> ${effLabel} = Counter(${counterBalance.counterBits})`
-    : `${causeLabel} -> ${effLabel} = Counter(${counterBalance.counterBits})`;
+  const equationDisplay =
+    constraintSearch.violations.length > 0
+      ? `VIOLATION(${constraintSearch.violations.map((v) => v.constraintId).join('+')}) [${constraintSearch.derivedBits}] != Equilibrium`
+      : constraintSearch.derivationPath.length > 0
+      ? `Path(${constraintSearch.derivationPath.map((s) => s.constraintId).join(' -> ')}) [${constraintSearch.derivedBits}] = Counter(${counterBalance.counterBits})`
+      : mechLabel
+      ? `${causeLabel} -> ${mechLabel} -> ${effLabel} = Counter(${counterBalance.counterBits})`
+      : `${causeLabel} -> ${effLabel} = Counter(${counterBalance.counterBits})`;
 
-  const activeLaws = getActiveLawIndices(combined.activeMask);
+  const activeLaws = getActiveLawIndices(effectiveMask);
   const summaryUr =
-    activeLaws.length > 0
+    activeLaws.length > 0 || constraintSearch.violations.length > 0
       ? narrative.leadSummaryUr
       : 'کوئی معلوم بنیادی لفظ فعال نہیں ہوا؛ براہِ کرم سوال درج کریں یا اوپر سے سوئچ منتخب کریں۔';
   const summaryEn =
-    activeLaws.length > 0
+    activeLaws.length > 0 || constraintSearch.violations.length > 0
       ? narrative.leadSummaryEn
       : 'No known root words matched; enter a statement or toggle switches manually on the 8-Law Switchboard.';
 
@@ -1309,8 +1476,8 @@ export function analyzeQuery(
     mode,
     inputText: inputText.trim(),
     isRtlInput,
-    activeMask: combined.activeMask,
-    activeBits: combined.activeBits,
+    activeMask: effectiveMask,
+    activeBits: effectiveBits,
     causeMask: combined.causeMask,
     mechanismMask: combined.mechanismMask,
     effectMask: combined.effectMask,
@@ -1322,6 +1489,9 @@ export function analyzeQuery(
     matchedTokens,
     inferenceChain,
     narrative,
+    constraintSearch,
+    algebraicEquation,
+    numericEquation,
     oppositions: combined.oppositions,
     emergent: combined.emergent,
     counterBalance,
@@ -1456,7 +1626,7 @@ export function analyzeManualMask(mask: number, scale: ScaleLevel = 'meso'): Ana
     emergent,
     counterBalance,
     unknownDeductions: [],
-    equationDisplay: `Manual[${activeBits}] XOR Counter[${counterBalance.counterBits}] = Equilibrium[${counterBalance.netResultBits}]`,
+    equationDisplay: `Problem[${activeBits}]  |  Counter[${counterBalance.counterBits}]`,
     summaryUr:
       activeIndices.length > 0
         ? `دستی سوئچ بورڈ موڈ: ${activeIndices.length} قوانین فعال (${activeBits})۔`
