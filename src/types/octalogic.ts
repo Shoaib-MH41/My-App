@@ -602,6 +602,187 @@ export interface NumericSentenceEquation {
   mismatchWarningUr?: string;
 }
 
+// ============================================================================
+// PART 7 (FINAL VERSION 7.5) — ZERO-DICTIONARY ALPHABET SUMMATION ENGINE
+// Strictly additive Urdu-only layer: Letter Sum -> Digital Root -> Law 1-8
+// ============================================================================
+
+export interface AlphabetLetterScore {
+  char: string;
+  value: UrduLawDigit;
+}
+
+export interface SafeStemResult {
+  original: string;
+  stem: string;
+  strippedSuffix: string | null;
+  patternId: UrduPatternCode;
+  patternNameUr: string;
+  wasProtected: boolean;
+  protectionReasonUr?: string;
+}
+
+export interface ZeroDictContextRole {
+  roleKey: 'cause' | 'container' | 'object' | 'effect' | 'standalone';
+  roleEn: string;
+  roleUr: string;
+  postposition?: string;
+  propertyUr: string;
+}
+
+export interface ZeroDictWordAnalysis {
+  word: string;
+  phrase: string;
+  stemResult: SafeStemResult;
+  letterScores: AlphabetLetterScore[];
+  letterSum: number;
+  zeroDictLaw: UrduLawDigit;
+  zeroDictLawNameUr: string;
+  sumExpr: string; // e.g. "گ(5) + ر(1) + م(5) = 11"
+  formulaExpr: string; // e.g. "((11 - 1) % 8) + 1 = 3"
+  resultUr: string; // e.g. "⟹ قانون 3 (ربط)"
+  inDictionary: boolean;
+  dictionaryLaw?: UrduLawDigit;
+  dictionaryLawNameUr?: string;
+  effectiveLaw: UrduLawDigit;
+  contextRole: ZeroDictContextRole;
+}
+
+export interface WhatIsQueryResult {
+  targetWord: string;
+  analysis: ZeroDictWordAnalysis;
+  inDictionary: boolean;
+  primaryLaw: UrduLawDigit;
+  primaryLawNameUr: string;
+  zeroDictLaw: UrduLawDigit;
+  zeroDictLawNameUr: string;
+  roleUr: string;
+  propertyUr: string;
+  definitionUr: string;
+}
+
+export interface ZeroDictionaryReport {
+  enabled: boolean;
+  words: ZeroDictWordAnalysis[];
+  whatIsQuery?: WhatIsQueryResult;
+}
+
+// ============================================================================
+// PART 8 (FINAL VERSION 8.2) — ZERO-NOUN REVERSE DEDUCTION & 16-BIT PROPERTY VECTOR
+// Strictly additive reasoning layer: Reverse Action + Governing Cause Law + Letter Signal
+// ============================================================================
+
+export type PropertyBitIndex =
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15;
+
+export type PropertyBitKey =
+  | 'SOLID'
+  | 'HOLLOW_CONTAINER'
+  | 'FLUID_GAS_INSIDE'
+  | 'PRESSURIZED_ELASTIC'
+  | 'BRITTLE_FRAGILE'
+  | 'FLAMMABLE_MELTABLE'
+  | 'MOVABLE_DYNAMIC'
+  | 'CONDUCTIVE_FLOWING'
+  | 'ORGANIC_LIVING'
+  | 'EMOTIONAL_SENTIENT'
+  | 'SOCIAL_COLLECTIVE'
+  | 'ABSTRACT_CONCEPT'
+  | 'OPTICAL_VISIBLE'
+  | 'HEAVY_MASSIVE'
+  | 'SHARP_BOUNDED'
+  | 'METAPHORICAL_MODE';
+
+export interface PropertyBitDefinition {
+  bitIndex: PropertyBitIndex;
+  mask: number; // 16-bit mask: 1 << (15 - bitIndex)
+  key: PropertyBitKey;
+  bank: 'physical' | 'abstract';
+  labelUr: string;
+  labelEn: string;
+  shortUr: string;
+  shortEn: string;
+  descriptionUr: string;
+  descriptionEn: string;
+}
+
+export interface ActionDeductionEvidence {
+  verbSurface: string;
+  verbRootUr: string;
+  actionId: string;
+  actionLabelUr: string;
+  actionLabelEn: string;
+  appliedMode: 'literal' | 'metaphorical';
+  contributedMask16: number;
+  contributedBits16: string;
+  reasoningUr: string;
+  reasoningEn: string;
+}
+
+export interface CauseDisambiguationInfo {
+  causeTerm: string;
+  governingLawId: ConstraintId;
+  governingLawNumber: UrduLawDigit;
+  governingLawNameUr: string;
+  governingLawNameEn: string;
+  domain: 'physical' | 'abstract';
+  isMetaphorical: boolean;
+  explanationUr: string;
+  explanationEn: string;
+}
+
+export interface LetterPriorEvidence {
+  word: string;
+  stem: string;
+  letterSum: number;
+  letterLaw: UrduLawDigit;
+  letterLawNameUr: string;
+  formulaExpr: string;
+  priorMask16: number;
+  priorBits16: string;
+  alignmentNoteUr: string;
+  alignmentNoteEn: string;
+}
+
+export interface ArchetypeMatch16 {
+  id: string;
+  nameUr: string;
+  nameEn: string;
+  examplesUr: string;
+  examplesEn: string;
+  signature16: number;
+  bits16: string;
+  similarityPct: number;
+  domain: 'physical' | 'abstract';
+}
+
+export interface DeducedObjectProfile {
+  targetWord: string;
+  isUnknownNoun: boolean; // true = not in dictionary (pure zero-noun); false = blind-deduced without reading noun definition
+  vectorMask16: number;
+  vectorBits16: string; // 16-bit raw string e.g. "1111000000000010"
+  vectorBitsGrouped: string; // e.g. "1111 0000 0000 0010"
+  vectorHex16: string; // e.g. "0xF002"
+  activeProperties: PropertyBitDefinition[];
+  isMetaphorical: boolean;
+  confidencePct: number;
+  actionEvidence: ActionDeductionEvidence[];
+  causeDisambiguation: CauseDisambiguationInfo;
+  letterPrior: LetterPriorEvidence;
+  topArchetypes: ArchetypeMatch16[];
+  deducedDefinitionUr: string;
+  deducedDefinitionEn: string;
+}
+
+export interface ReverseDeductionReport {
+  version: '8.2';
+  objects: DeducedObjectProfile[];
+  causeDisambiguation: CauseDisambiguationInfo;
+  summaryUr: string;
+  summaryEn: string;
+}
+
 export interface AnalysisResult {
   mode: AnalysisMode;
   inputText: string;
@@ -622,6 +803,8 @@ export interface AnalysisResult {
   constraintSearch?: ConstraintSearchResult;
   algebraicEquation?: AlgebraicEquationModel;
   numericEquation?: NumericSentenceEquation;
+  zeroDictionary?: ZeroDictionaryReport;
+  reverseDeduction?: ReverseDeductionReport;
   oppositions: OppositionResolution[];
   emergent: EmergentCollective;
   counterBalance: CounterBalanceSolution;

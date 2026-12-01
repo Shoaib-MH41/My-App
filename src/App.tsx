@@ -42,9 +42,10 @@ export default function App() {
   const [customUrduRoots, setCustomUrduRoots] = useState<UrduRootEntry[]>(() =>
     loadCustomUrduRoots()
   );
+  const [zeroDictionaryMode, setZeroDictionaryMode] = useState<boolean>(false);
   const [query, setQuery] = useState<string>(INITIAL_QUERY);
   const [result, setResult] = useState<AnalysisResult>(() =>
-    analyzeQuery(INITIAL_QUERY, loadDictionary(), 'analyze')
+    analyzeQuery(INITIAL_QUERY, loadDictionary(), 'analyze', { zeroDictionaryMode: false })
   );
 
   // Sync HTML dir and lang attributes whenever language switches
@@ -62,22 +63,32 @@ export default function App() {
   // Run primary symbolic analysis
   const handleAnalyze = (textOverride?: string) => {
     const text = textOverride !== undefined ? textOverride : query;
-    const computed = analyzeQuery(text, dictionary, 'analyze');
+    const computed = analyzeQuery(text, dictionary, 'analyze', { zeroDictionaryMode });
     setResult(computed);
   };
 
   // Run Verify Mode (=) fallacy & conservation check
   const handleVerify = (textOverride?: string) => {
     const text = textOverride !== undefined ? textOverride : query;
-    const computed = analyzeQuery(text, dictionary, 'verify');
+    const computed = analyzeQuery(text, dictionary, 'verify', { zeroDictionaryMode });
     setResult(computed);
   };
 
   // Sample prompt chip click
   const handleSelectSample = (text: string, mode: 'analyze' | 'verify') => {
     setQuery(text);
-    const computed = analyzeQuery(text, dictionary, mode);
+    const computed = analyzeQuery(text, dictionary, mode, { zeroDictionaryMode });
     setResult(computed);
+  };
+
+  // Part 7F: Toggle Zero-Dictionary Alphabet Summation Mode
+  const handleToggleZeroDictionaryMode = () => {
+    const next = !zeroDictionaryMode;
+    setZeroDictionaryMode(next);
+    if (query.trim()) {
+      const modeToRun = result.mode === 'verify' ? 'verify' : 'analyze';
+      setResult(analyzeQuery(query, dictionary, modeToRun, { zeroDictionaryMode: next }));
+    }
   };
 
   // Interactive Switchboard manual bit toggle
@@ -130,14 +141,14 @@ export default function App() {
 
     // Immediately re-evaluate current query so the newly learned word participates!
     const modeToRun = result.mode === 'verify' ? 'verify' : 'analyze';
-    setResult(analyzeQuery(query, nextDict, modeToRun));
+    setResult(analyzeQuery(query, nextDict, modeToRun, { zeroDictionaryMode }));
   };
 
   const handleCustomUrduRootsChange = (nextRoots: UrduRootEntry[]) => {
     setCustomUrduRoots(nextRoots);
     if (query.trim()) {
       const modeToRun = result.mode === 'verify' ? 'verify' : 'analyze';
-      setResult(analyzeQuery(query, dictionary, modeToRun));
+      setResult(analyzeQuery(query, dictionary, modeToRun, { zeroDictionaryMode }));
     }
   };
 
@@ -271,6 +282,8 @@ export default function App() {
               query={query}
               lang={lang}
               activeMode={result.mode}
+              zeroDictionaryMode={zeroDictionaryMode}
+              onToggleZeroDictionaryMode={handleToggleZeroDictionaryMode}
               onChangeQuery={setQuery}
               onAnalyze={() => handleAnalyze()}
               onVerify={() => handleVerify()}
@@ -287,7 +300,11 @@ export default function App() {
               onApplyUnknownGuess={(guessWord) => {
                 const updated = `${guessWord} میں ${query.replace(/\bx\b/gi, '').trim()}`.trim();
                 setQuery(updated);
-                setResult(analyzeQuery(updated, dictionary, 'analyze'));
+                setResult(analyzeQuery(updated, dictionary, 'analyze', { zeroDictionaryMode }));
+              }}
+              onUseLabInMain={(labQueryText) => {
+                setQuery(labQueryText);
+                setResult(analyzeQuery(labQueryText, dictionary, 'analyze', { zeroDictionaryMode }));
               }}
             />
           </>

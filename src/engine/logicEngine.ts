@@ -19,7 +19,16 @@ import {
   maskToBits,
 } from './laws';
 import { buildAlgebraicEquation } from './algebraicOperators';
-import { buildNumericSentenceEquation } from './numericRootAlgebra';
+import {
+  URDU_LAW_NAMES,
+  buildNumericSentenceEquation,
+  computeWordCode,
+} from './numericRootAlgebra';
+import {
+  analyzeZeroDictionarySentence,
+  computeAlphabetDigitalRoot,
+} from './zeroDictionaryEngine';
+import { deduceZeroNounObjects } from './reverseDeductionEngine';
 import {
   parseQuestionToFact,
   searchConstraintDerivation,
@@ -1306,8 +1315,10 @@ export function verifyLogicBalance(
 export function analyzeQuery(
   inputText: string,
   dictionary: DictionaryEntry[],
-  mode: AnalysisMode = 'analyze'
+  mode: AnalysisMode = 'analyze',
+  options?: { zeroDictionaryMode?: boolean }
 ): AnalysisResult {
+  const zeroDictionaryMode = Boolean(options?.zeroDictionaryMode);
   // STEP 1: Tokenizer
   const { tokens, isRtlInput, hasCausePhrase, hasEffectPhrase } = tokenizeInput(inputText);
 
@@ -1342,9 +1353,41 @@ export function analyzeQuery(
   );
   const constraintSearch = searchConstraintDerivation(parsedFact);
 
-  // If zero dictionary tokens matched (pure out-of-vocabulary query), allow derived constraint mask to drive the register
-  const effectiveMask =
+  // PART 7 (7.5): Zero-Dictionary Alphabet Summation Engine (Strictly Additive)
+  const zeroDictionary = analyzeZeroDictionarySentence(
+    inputText,
+    dictionary,
+    zeroDictionaryMode
+  );
+
+  // PART 8 (8.2): Zero-Noun Reverse Deduction & 16-Bit Property Vector (Strictly Additive)
+  const reverseDeduction = deduceZeroNounObjects(
+    inputText,
+    parsedFact,
+    constraintSearch.derivationPath,
+    matchedTokens,
+    zeroDictionary,
+    dictionary
+  );
+
+  // If zero dictionary tokens matched (pure out-of-vocabulary query), allow Part 7 Zero-Dictionary
+  // law mask (when enabled) or derived constraint mask to drive the 8-bit register
+  let effectiveMask =
     combined.activeMask !== 0 ? combined.activeMask : constraintSearch.derivedMask;
+  if (
+    combined.activeMask === 0 &&
+    zeroDictionaryMode &&
+    zeroDictionary &&
+    zeroDictionary.words.length > 0
+  ) {
+    let zdMask = 0;
+    for (const zw of zeroDictionary.words) {
+      zdMask |= FUNDAMENTAL_LAWS[zw.effectiveLaw - 1].mask;
+    }
+    if (zdMask !== 0) {
+      effectiveMask = zdMask & 0xff;
+    }
+  }
   const effectiveBits = maskToBits(effectiveMask);
   const effectiveCombined: CombinedSignatureState =
     effectiveMask === combined.activeMask
@@ -1388,11 +1431,69 @@ export function analyzeQuery(
   );
 
   // PART 6: Numeric Root & Pattern Algebra (Urdu-Only Prototype — Additive)
-  const numericEquation = buildNumericSentenceEquation(
+  let numericEquation = buildNumericSentenceEquation(
     inputText,
     constraintSearch.derivationPath,
     dictionary
   );
+
+  // PART 7G: When Zero-Dictionary Mode is ON, unknown tokens (999x) resolve directly
+  // via Alphabet Summation to Law 1–8 instead of dead-ending as 999x
+  if (zeroDictionaryMode && numericEquation && numericEquation.tokens.some((t) => t.isUnknown)) {
+    const resolvedTokens = numericEquation.tokens.map((tok) => {
+      if (!tok.isUnknown) return tok;
+      const zd = computeAlphabetDigitalRoot(tok.baseWord, dictionary);
+      const resolvedCode = computeWordCode(zd.lawId, 0, 0, tok.pattern);
+      const lawNameUr = URDU_LAW_NAMES[zd.lawId];
+      return {
+        ...tok,
+        code: resolvedCode,
+        law: zd.lawId,
+        root: 0,
+        subRoot: 0,
+        lawNameUr,
+        structuralCode: resolvedCode,
+        structuralLaw: zd.lawId,
+        structuralLawNameUr: lawNameUr,
+        roleCode: resolvedCode,
+        roleLaw: zd.lawId,
+        roleLawNameUr: lawNameUr,
+        hasRoleShift: false,
+        isUnknown: false,
+      };
+    });
+
+    const wordLawIds: ConstraintId[] = [];
+    const structuralLawIds: ConstraintId[] = [];
+    for (const t of resolvedTokens) {
+      if (!t.isUnknown) {
+        const id = `L${t.roleLaw}` as ConstraintId;
+        if (!wordLawIds.includes(id)) wordLawIds.push(id);
+        const sId = `L${t.structuralLaw}` as ConstraintId;
+        if (!structuralLawIds.includes(sId)) structuralLawIds.push(sId);
+      }
+    }
+
+    numericEquation = {
+      ...numericEquation,
+      tokens: resolvedTokens,
+      equationFormula: resolvedTokens.map((t) => `[${t.roleCode}]`).join(' + '),
+      structuralFormula: resolvedTokens.map((t) => `[${t.structuralCode}]`).join(' + '),
+      lawSumExpr: `${resolvedTokens.map((t) => String(t.roleLaw)).join(' + ')} = ${resolvedTokens
+        .map((t) => `L${t.roleLaw}`)
+        .join(' + ')}`,
+      lawTranslationUr: resolvedTokens.map((t) => t.roleLawNameUr).join(' + '),
+      wordLawIds,
+      structuralLawIds,
+      alignmentStatus: 'aligned',
+      alignmentBadgeUr: 'صفر لغت حل ✓',
+      alignmentNoteUr:
+        'نامعلوم الفاظ کو حروفِ تہجی کے عددی مجموعے (Part 7.5) کے ذریعے براہِ راست قانون 1 تا 8 میں حل کر دیا گیا ہے۔',
+    };
+  }
+
+  // When Zero-Dictionary Mode is ON, unknown words resolve to L1-L8 so 'x' fallback is suppressed
+  const finalUnknownDeductions = zeroDictionaryMode ? [] : unknownDeductions;
 
   // STEP 6: Verify Mode (Part 2 checks + Part 4 Constraint Violations unified)
   let verification: VerificationReport | undefined;
@@ -1492,10 +1593,12 @@ export function analyzeQuery(
     constraintSearch,
     algebraicEquation,
     numericEquation,
+    zeroDictionary,
+    reverseDeduction,
     oppositions: combined.oppositions,
     emergent: combined.emergent,
     counterBalance,
-    unknownDeductions,
+    unknownDeductions: finalUnknownDeductions,
     verification,
     equationDisplay,
     summaryUr,

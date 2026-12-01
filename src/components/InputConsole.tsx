@@ -7,6 +7,8 @@ interface InputConsoleProps {
   query: string;
   lang: Language;
   activeMode: AnalysisMode;
+  zeroDictionaryMode: boolean;
+  onToggleZeroDictionaryMode: () => void;
   onChangeQuery: (val: string) => void;
   onAnalyze: () => void;
   onVerify: () => void;
@@ -17,6 +19,8 @@ export const InputConsole: React.FC<InputConsoleProps> = ({
   query,
   lang,
   activeMode,
+  zeroDictionaryMode,
+  onToggleZeroDictionaryMode,
   onChangeQuery,
   onAnalyze,
   onVerify,
@@ -36,22 +40,52 @@ export const InputConsole: React.FC<InputConsoleProps> = ({
       aria-label={lang === 'ur' ? 'منطقی سوال کنسول' : 'Symbolic Reasoning Input Console'}
       className="circuit-panel rounded-xl p-4 sm:p-6"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <label htmlFor="octalogic-input" className="text-sm font-semibold text-slate-200">
           {lang === 'ur'
             ? 'سوال یا منطقی دعویٰ درج کریں (اردو یا انگریزی)'
             : 'Enter a Question or Logical Statement (Urdu or English)'}
         </label>
-        {query.trim().length > 0 && (
+
+        <div className="flex flex-wrap items-center gap-3">
+          {/* PART 7F.1 — Zero-Dictionary Mode Toggle */}
           <button
             type="button"
-            onClick={() => onChangeQuery('')}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+            role="switch"
+            aria-checked={zeroDictionaryMode}
+            onClick={onToggleZeroDictionaryMode}
+            dir="rtl"
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+              zeroDictionaryMode
+                ? 'bg-cyan-950/50 border-cyan-500/60 text-cyan-200'
+                : 'bg-[#090F1A] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+            }`}
           >
-            <Eraser className="w-3.5 h-3.5" />
-            <span>{lang === 'ur' ? 'صاف کریں' : 'Clear'}</span>
+            <span
+              className={`w-7 h-4 rounded-full relative transition-colors inline-flex items-center ${
+                zeroDictionaryMode ? 'bg-cyan-500' : 'bg-slate-700'
+              }`}
+            >
+              <span
+                className={`w-3 h-3 rounded-full bg-slate-950 transition-transform ${
+                  zeroDictionaryMode ? '-translate-x-0.5' : '-translate-x-3.5'
+                }`}
+              />
+            </span>
+            <span>صفر لغت موڈ (حروف سے قانون)</span>
           </button>
-        )}
+
+          {query.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChangeQuery('')}
+              className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+            >
+              <Eraser className="w-3.5 h-3.5" />
+              <span>{lang === 'ur' ? 'صاف کریں' : 'Clear'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Main Textarea Input */}

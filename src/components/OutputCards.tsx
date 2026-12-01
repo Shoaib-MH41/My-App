@@ -2,11 +2,14 @@ import React, { useState, useEffect } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
+  ArrowUpRight,
   Calculator,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Cpu,
   GitBranch,
+  Info,
   PlusCircle,
   Repeat,
   ShieldAlert,
@@ -27,6 +30,11 @@ import {
   decodeWordCode,
   subtractWordCodes,
 } from '../engine/numericRootAlgebra';
+import {
+  PROPERTY_BITS_16,
+  isPropertyBitSet,
+  runInteractiveReverseDeduction,
+} from '../engine/reverseDeductionEngine';
 import { getSemanticTypeLabel } from '../engine/semanticProfiles';
 import { OctaCircuitDiagram } from './OctaCircuitDiagram';
 import type {
@@ -50,7 +58,14 @@ interface OutputCardsProps {
     roleHint: ClauseStage | 'neutral'
   ) => void;
   onApplyUnknownGuess?: (guessWord: string) => void;
+  onUseLabInMain?: (queryText: string) => void;
 }
+
+const FICTIONAL_TEST_NOUN_TOOLTIPS: Readonly<Record<string, string>> = {
+  کروکس: 'کروکس = فرضی ٹھوس شے (تجرباتی)',
+  بلمبا: 'بلمبا = فرضی نرم شے (تجرباتی)',
+  زرقون: 'زرقون = فرضی دباؤ والا ظرف (تجرباتی)',
+};
 
 export const OutputCards: React.FC<OutputCardsProps> = ({
   result,
@@ -59,11 +74,18 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
   onApplyCounterBalance,
   onConfirmUnknownWord,
   onApplyUnknownGuess,
+  onUseLabInMain,
 }) => {
   const [chainView, setChainView] = useState<'narrative' | 'derivation' | 'bitwise'>('narrative');
   const [showSearchTree, setShowSearchTree] = useState(false);
   const [showEquationCard, setShowEquationCard] = useState<boolean>(true);
   const [showNumericCard, setShowNumericCard] = useState<boolean>(true);
+  const [showReverseCard, setShowReverseCard] = useState<boolean>(true);
+  const [showReverseLab, setShowReverseLab] = useState<boolean>(false);
+  const [labNoun, setLabNoun] = useState<string>('زرقون');
+  const [labVerb, setLabVerb] = useState<string>('پھٹتا');
+  const [labCause, setLabCause] = useState<string>('گرمی');
+  const [activeFictionalTooltip, setActiveFictionalTooltip] = useState<string | null>(null);
   const [arithLeft, setArithLeft] = useState<string>('پانی');
   const [arithRight, setArithRight] = useState<string>('مٹی');
   const [arithOp, setArithOp] = useState<'+' | '-'>('+');
@@ -140,6 +162,65 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* PART 7F.4 — CONDITIONAL "X کیا ہے؟" DEDICATED DEFINITION CARD */}
+      {result.zeroDictionary?.whatIsQuery && (() => {
+        const wq = result.zeroDictionary.whatIsQuery;
+        return (
+          <article
+            dir="rtl"
+            className="circuit-panel rounded-xl p-5 sm:p-6 border-cyan-500/45 space-y-3"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3 border-b border-slate-800/80">
+              <h3 className="text-lg font-bold text-cyan-200">
+                {wq.targetWord} کیا ہے؟
+              </h3>
+              <span className="text-xs font-medium text-slate-400">
+                {wq.inDictionary
+                  ? 'لغت (Part 2) + ساختِ حروف (Part 7.5)'
+                  : 'صفر لغت · حروفِ تہجی سے اخذ شدہ (Part 7.5)'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3 space-y-1">
+                <div className="text-slate-400">حروف کی ساخت</div>
+                <div className="font-semibold text-cyan-300">
+                  L{wq.zeroDictLaw} ({wq.zeroDictLawNameUr})
+                </div>
+                {wq.inDictionary && (
+                  <div className="text-[11px] text-amber-300">
+                    لغت سے قانون: L{wq.primaryLaw} ({wq.primaryLawNameUr})
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3 space-y-1">
+                <div className="text-slate-400">کردار</div>
+                <div className="font-semibold text-slate-100">{wq.roleUr}</div>
+                <div className="text-[11px] text-slate-400">
+                  مادہ: {wq.analysis.stemResult.stem}
+                </div>
+              </div>
+
+              <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3 space-y-1">
+                <div className="text-slate-400">حروف کا حساب</div>
+                <div dir="ltr" className="font-mono text-[11px] text-cyan-200">
+                  {wq.analysis.sumExpr}
+                </div>
+                <div dir="ltr" className="font-mono text-[11px] text-slate-400">
+                  {wq.analysis.formulaExpr}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-[#070B12] border border-cyan-500/25 rounded-lg p-3.5 text-sm text-slate-100 leading-[1.9]">
+              <span className="font-semibold text-cyan-300">تعریف: </span>
+              {wq.definitionUr}
+            </div>
+          </article>
+        );
+      })()}
+
       {/* Row 1: Card 1 (Signal & Semantic Tokens) + Card 2 (Natural Narrative & Logic Chain) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         {/* CARD 1: Active 8-Bit Binary Signal & Scale/Polarity */}
@@ -258,6 +339,45 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                     >
                       {tok.bits}
                     </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* PART 7F.3 — ZERO-DICTIONARY DUAL LAW BADGES (ساخت سے قانون + لغت سے قانون + کردار) */}
+          {result.zeroDictionary && result.zeroDictionary.words.length > 0 && (
+            <div dir="rtl" className="mt-4 pt-3.5 border-t border-slate-800/80 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-300">
+                  حروفِ تہجی سے اخذ شدہ قوانین (Part 7.5)
+                </span>
+                <span className="text-[11px] text-cyan-300">
+                  {result.zeroDictionary.enabled ? 'صفر لغت: فعال' : 'اضافی جائزہ'}
+                </span>
+              </div>
+              <div className="space-y-1.5">
+                {result.zeroDictionary.words.slice(0, 4).map((zw, idx) => (
+                  <div
+                    key={`${zw.word}-${idx}`}
+                    className="bg-[#070B12] border border-slate-800/90 rounded-md px-2.5 py-2 text-[11px] space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="font-semibold text-slate-100">{zw.phrase}</span>
+                      <span className="text-slate-400">
+                        کردار: <strong className="text-slate-200">{zw.contextRole.roleUr}</strong>
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      <span className="text-cyan-300">
+                        ساخت سے قانون: L{zw.zeroDictLaw} ({zw.zeroDictLawNameUr})
+                      </span>
+                      {zw.inDictionary && zw.dictionaryLaw && (
+                        <span className="text-amber-300">
+                          لغت سے قانون: L{zw.dictionaryLaw} ({zw.dictionaryLawNameUr})
+                        </span>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -963,6 +1083,46 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
                   </div>
                 ))
               )}
+
+              {/* PART 7F.2 — LETTER-BY-LETTER ARITHMETIC DISPLAY (Raw Logic Tab) */}
+              {result.zeroDictionary && result.zeroDictionary.words.length > 0 && (
+                <div dir="rtl" className="pt-4 mt-2 space-y-2.5">
+                  <div className="text-xs font-semibold text-cyan-300">
+                    حروف کا حساب (صفر لغت · Digital Root Summation)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {result.zeroDictionary.words.map((zw, idx) => (
+                      <div
+                        key={`${zw.word}-arith-${idx}`}
+                        className="bg-[#070B12] border border-slate-800 rounded-lg p-3 text-xs space-y-1"
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="font-semibold text-slate-100">
+                            {zw.word}{' '}
+                            <span className="text-[11px] font-normal text-slate-400">
+                              (مادہ: {zw.stemResult.stem})
+                            </span>
+                          </span>
+                          <span className="font-semibold text-cyan-300">
+                            {zw.resultUr}
+                          </span>
+                        </div>
+                        <div dir="ltr" className="font-mono text-[11px] text-slate-300">
+                          {zw.sumExpr}
+                        </div>
+                        <div dir="ltr" className="font-mono text-[11px] text-slate-400">
+                          {zw.formulaExpr}
+                        </div>
+                        {zw.inDictionary && zw.dictionaryLaw && (
+                          <div className="text-[11px] text-amber-300/90 pt-0.5">
+                            لغت سے قانون: L{zw.dictionaryLaw} ({zw.dictionaryLawNameUr})
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1376,6 +1536,669 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
           )}
         </article>
       )}
+
+      {/* PART 8.2 CARD (ADDITIVE): ZERO-NOUN REVERSE DEDUCTION & 16-BIT PROPERTY VECTOR */}
+      {result.reverseDeduction && result.reverseDeduction.objects.length > 0 && (() => {
+        const rd = result.reverseDeduction;
+        const primaryObj = rd.objects[0];
+        const labResult = showReverseLab
+          ? runInteractiveReverseDeduction(labNoun, labVerb, labCause)
+          : null;
+
+        return (
+          <article className="circuit-panel rounded-xl overflow-hidden border-cyan-500/35">
+            <button
+              type="button"
+              onClick={() => setShowReverseCard((prev) => !prev)}
+              className="w-full px-5 py-4 flex flex-wrap items-center justify-between gap-3 text-start hover:bg-slate-900/40 transition-colors cursor-pointer"
+              aria-expanded={showReverseCard}
+            >
+              <div className="flex items-center gap-2.5">
+                <Cpu className="w-4 h-4 text-cyan-400 shrink-0" />
+                <div>
+                  <h3 className="text-base font-semibold text-slate-100">
+                    {lang === 'ur'
+                      ? 'معکوس استدلال اور 16-بٹ اوصاف ویکٹر (Part 8.2 — صفر اسم)'
+                      : 'Zero-Noun Reverse Deduction & 16-Bit Property Vector (Part 8.2)'}
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {lang === 'ur' ? rd.summaryUr : rd.summaryEn}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                <span
+                  dir="ltr"
+                  className="font-mono tabular-nums text-xs font-bold text-cyan-300"
+                >
+                  {primaryObj.vectorHex16}
+                </span>
+                <span
+                  className={`text-xs font-semibold px-2 py-0.5 rounded border ${
+                    primaryObj.isMetaphorical
+                      ? 'bg-amber-950/40 border-amber-500/45 text-amber-300'
+                      : 'bg-cyan-950/40 border-cyan-500/45 text-cyan-200'
+                  }`}
+                >
+                  {primaryObj.isMetaphorical
+                    ? lang === 'ur'
+                      ? 'استعاراتی / مجازی'
+                      : 'Metaphorical'
+                    : lang === 'ur'
+                    ? 'حقیقی / مادی'
+                    : 'Literal Physical'}
+                </span>
+                {showReverseCard ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400" />
+                )}
+              </div>
+            </button>
+
+            {showReverseCard && (
+              <div className="px-5 pb-5 pt-4 border-t border-slate-800/80 space-y-5">
+                {rd.objects.map((obj, objIdx) => (
+                  <div
+                    key={`${obj.targetWord}-${objIdx}`}
+                    className="bg-[#070B12] border border-slate-800 rounded-lg p-4 space-y-4"
+                  >
+                    {/* Object Header & 16-Bit Signature */}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 border-b border-slate-800/80">
+                      <div className="flex flex-wrap items-baseline gap-2.5">
+                        <span className="text-base font-bold text-slate-100">
+                          {obj.targetWord}
+                        </span>
+                        <span className="text-xs text-slate-400">
+                          {obj.isUnknownNoun
+                            ? lang === 'ur'
+                              ? 'نامعلوم اسم · صفر لغت معکوس استدلال'
+                              : 'Unknown Noun · Pure Zero-Noun Deduction'
+                            : lang === 'ur'
+                            ? 'بغیر اسم لغت کے اندھا معکوس استدلال'
+                            : 'Blind Zero-Noun Deduction'}
+                        </span>
+                      </div>
+
+                      <div
+                        dir="ltr"
+                        className="flex flex-wrap items-center gap-2 font-mono tabular-nums text-xs"
+                      >
+                        <span className="text-cyan-300 font-bold">
+                          {obj.vectorBitsGrouped}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-amber-300 font-semibold">
+                          {obj.vectorHex16}
+                        </span>
+                        <span className="text-slate-600">·</span>
+                        <span className="text-emerald-300">{obj.confidencePct}%</span>
+                      </div>
+                    </div>
+
+                    {/* 16-Bit Visual Property Vector Matrix (Bank A: Physical 0-7 | Bank B: Abstract/Living/Metaphor 8-15) */}
+                    <div className="space-y-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                          <span>
+                            {lang === 'ur'
+                              ? 'بینک A · مادی و میکانی اوصاف (بِٹس 0 تا 7)'
+                              : 'Bank A · Physical & Mechanical Properties (Bits 0–7)'}
+                          </span>
+                          <span dir="ltr" className="font-mono text-slate-500">
+                            {obj.vectorBits16.slice(0, 8)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
+                          {PROPERTY_BITS_16.slice(0, 8).map((bit) => {
+                            const active = isPropertyBitSet(obj.vectorMask16, bit.bitIndex);
+                            return (
+                              <div
+                                key={bit.key}
+                                title={lang === 'ur' ? bit.descriptionUr : bit.descriptionEn}
+                                className={`rounded border px-2 py-1.5 text-center transition-colors ${
+                                  active
+                                    ? 'bg-cyan-950/55 border-cyan-500/70 text-cyan-100'
+                                    : 'bg-[#0D1420] border-slate-800/80 text-slate-500'
+                                }`}
+                              >
+                                <div
+                                  dir="ltr"
+                                  className="font-mono tabular-nums text-[10px] flex items-center justify-between"
+                                >
+                                  <span className="text-slate-500">B{bit.bitIndex}</span>
+                                  <span
+                                    className={`font-bold ${
+                                      active ? 'text-cyan-300' : 'text-slate-600'
+                                    }`}
+                                  >
+                                    {active ? '1' : '0'}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-semibold mt-0.5 truncate">
+                                  {lang === 'ur' ? bit.shortUr : bit.shortEn}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                          <span>
+                            {lang === 'ur'
+                              ? 'بینک B · حیاتیاتی، شعوری، مجرد اور استعاراتی اوصاف (بِٹس 8 تا 15)'
+                              : 'Bank B · Living, Sentient, Abstract & Metaphor Flag (Bits 8–15)'}
+                          </span>
+                          <span dir="ltr" className="font-mono text-slate-500">
+                            {obj.vectorBits16.slice(8, 16)}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-1.5">
+                          {PROPERTY_BITS_16.slice(8, 16).map((bit) => {
+                            const active = isPropertyBitSet(obj.vectorMask16, bit.bitIndex);
+                            const isMetaBit = bit.key === 'METAPHORICAL_MODE';
+                            return (
+                              <div
+                                key={bit.key}
+                                title={lang === 'ur' ? bit.descriptionUr : bit.descriptionEn}
+                                className={`rounded border px-2 py-1.5 text-center transition-colors ${
+                                  active
+                                    ? isMetaBit
+                                      ? 'bg-amber-950/60 border-amber-400/80 text-amber-100'
+                                      : 'bg-amber-950/35 border-amber-500/60 text-amber-100'
+                                    : 'bg-[#0D1420] border-slate-800/80 text-slate-500'
+                                }`}
+                              >
+                                <div
+                                  dir="ltr"
+                                  className="font-mono tabular-nums text-[10px] flex items-center justify-between"
+                                >
+                                  <span className="text-slate-500">B{bit.bitIndex}</span>
+                                  <span
+                                    className={`font-bold ${
+                                      active ? 'text-amber-300' : 'text-slate-600'
+                                    }`}
+                                  >
+                                    {active ? '1' : '0'}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] font-semibold mt-0.5 truncate">
+                                  {lang === 'ur' ? bit.shortUr : bit.shortEn}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3-Source Deduction Breakdown */}
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-800/80">
+                      {/* Source 1: Reverse Action Deduction */}
+                      <div className="bg-[#0D1420] border border-slate-800 rounded-md p-3 space-y-1.5">
+                        <div className="font-semibold text-cyan-300">
+                          {lang === 'ur'
+                            ? '1. معکوس فعلی استدلال (Reverse Action)'
+                            : '1. Reverse Action Deduction'}
+                        </div>
+                        {obj.actionEvidence.length > 0 ? (
+                          <div className="space-y-1.5">
+                            {obj.actionEvidence.map((act, aIdx) => (
+                              <div key={`${act.actionId}-${aIdx}`} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-slate-100">
+                                    {act.verbSurface} ({lang === 'ur' ? act.verbRootUr : act.actionLabelEn})
+                                  </span>
+                                  <span dir="ltr" className="font-mono text-[10px] text-cyan-300">
+                                    {act.contributedBits16}
+                                  </span>
+                                </div>
+                                <p className="text-slate-300 leading-relaxed">
+                                  {lang === 'ur' ? act.reasoningUr : act.reasoningEn}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-slate-400 leading-relaxed">
+                            {lang === 'ur'
+                              ? 'جملے میں کوئی متعین فعل نہیں ملا؛ حروف کے ساختی اشارے (Part 7.5) پر انحصار کیا گیا۔'
+                              : 'No explicit action verb detected; relying on Part 7.5 letter signal prior.'}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* Source 2: Governing Cause Law Disambiguation (Part 4) */}
+                      <div className="bg-[#0D1420] border border-slate-800 rounded-md p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-amber-300">
+                            {lang === 'ur'
+                              ? '2. حاکم سبب قانون (Part 4)'
+                              : '2. Governing Cause Law (Part 4)'}
+                          </span>
+                          <span dir="ltr" className="font-mono text-[11px] font-bold text-amber-300">
+                            {obj.causeDisambiguation.governingLawId}
+                          </span>
+                        </div>
+                        <div className="text-slate-200 font-medium">
+                          {obj.causeDisambiguation.causeTerm} ·{' '}
+                          {lang === 'ur'
+                            ? obj.causeDisambiguation.governingLawNameUr
+                            : obj.causeDisambiguation.governingLawNameEn}
+                        </div>
+                        <p className="text-slate-300 leading-relaxed">
+                          {lang === 'ur'
+                            ? obj.causeDisambiguation.explanationUr
+                            : obj.causeDisambiguation.explanationEn}
+                        </p>
+                      </div>
+
+                      {/* Source 3: Letter Signal Prior (Part 7.5) */}
+                      <div className="bg-[#0D1420] border border-slate-800 rounded-md p-3 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-200">
+                            {lang === 'ur'
+                              ? '3. حروف کا اشارہ (Part 7.5)'
+                              : '3. Letter Signal Prior (Part 7.5)'}
+                          </span>
+                          <span dir="ltr" className="font-mono text-[11px] font-bold text-cyan-300">
+                            L{obj.letterPrior.letterLaw}
+                          </span>
+                        </div>
+                        <div dir="ltr" className="font-mono text-[11px] text-slate-400 break-all">
+                          {obj.letterPrior.formulaExpr}
+                        </div>
+                        <p className="text-slate-300 leading-relaxed">
+                          {lang === 'ur'
+                            ? obj.letterPrior.alignmentNoteUr
+                            : obj.letterPrior.alignmentNoteEn}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Natural Zero-Noun Deduced Definition & Archetype Matches */}
+                    <div className="bg-[#0D1420] border border-cyan-500/25 rounded-md p-3.5 space-y-3">
+                      <p
+                        className={`text-slate-100 ${
+                          lang === 'ur'
+                            ? 'text-sm leading-[1.95]'
+                            : 'text-xs sm:text-sm leading-relaxed'
+                        }`}
+                      >
+                        <span className="font-semibold text-cyan-300">
+                          {lang === 'ur' ? 'اخذ شدہ تعریف: ' : 'Deduced Zero-Noun Profile: '}
+                        </span>
+                        {lang === 'ur' ? obj.deducedDefinitionUr : obj.deducedDefinitionEn}
+                      </p>
+
+                      {obj.topArchetypes.length > 0 && (
+                        <div className="pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="text-slate-400">
+                            {lang === 'ur' ? 'قریب ترین نمونے:' : 'Nearest 16-Bit Archetypes:'}
+                          </span>
+                          {obj.topArchetypes.map((arch) => (
+                            <span
+                              key={arch.id}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${
+                                arch.domain === 'abstract'
+                                  ? 'bg-amber-950/30 border-amber-500/40 text-amber-200'
+                                  : 'bg-cyan-950/30 border-cyan-500/40 text-cyan-200'
+                              }`}
+                            >
+                              <span className="font-semibold">
+                                {lang === 'ur' ? arch.nameUr : arch.nameEn}
+                              </span>
+                              <span dir="ltr" className="font-mono text-[11px] opacity-80">
+                                {arch.similarityPct}%
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {/* Interactive Zero-Noun Sandbox (Test Any Invented Noun + Verb + Cause) */}
+                <div className="bg-[#070B12] border border-slate-800 rounded-lg p-3.5 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-200">
+                      {lang === 'ur'
+                        ? 'تجربہ گاہ: کوئی بھی فرضی اسم + فعل + سبب آزمائیں (حقیقی بمقابلہ استعاراتی)'
+                        : 'Live Zero-Noun Sandbox: Test Any Invented Noun + Verb + Cause'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowReverseLab((prev) => !prev)}
+                      className="px-2.5 py-1 rounded border border-cyan-500/40 bg-cyan-950/30 text-cyan-200 hover:bg-cyan-950/50 transition-colors cursor-pointer"
+                    >
+                      {showReverseLab
+                        ? lang === 'ur'
+                          ? 'تجربہ گاہ بند کریں'
+                          : 'Hide Sandbox'
+                        : lang === 'ur'
+                        ? 'تجربہ گاہ کھولیں'
+                        : 'Open Sandbox'}
+                    </button>
+                  </div>
+
+                  {showReverseLab && labResult && (() => {
+                    const activeFictionalDef =
+                      FICTIONAL_TEST_NOUN_TOOLTIPS[labResult.targetWord.trim()];
+                    const labActiveLabelsUr = labResult.activeProperties
+                      .filter((p) => p.key !== 'METAPHORICAL_MODE')
+                      .map((p) => p.shortUr)
+                      .join(' · ');
+                    const tireComparison = runInteractiveReverseDeduction('ٹائر', 'پھٹتا', 'گرمی');
+                    const zarqoonComparison = runInteractiveReverseDeduction('زرقون', 'پھٹتا', 'گرمی');
+
+                    return (
+                      <div dir="rtl" className="space-y-3.5 pt-2 border-t border-slate-800/80">
+                        {/* 1-Click Disambiguation Presets with Fictional Name Tooltips */}
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-slate-400">فوری تقابل:</span>
+                            {[
+                              { label: 'گرمی + ٹائر + پھٹتا (لغت)', n: 'ٹائر', v: 'پھٹتا', c: 'گرمی', fictional: false },
+                              { label: 'گرمی + زرقون + پھٹتا (حقیقی)', n: 'زرقون', v: 'پھٹتا', c: 'گرمی', fictional: true },
+                              { label: 'خوف + زرقون + پھٹتا (استعاراتی)', n: 'زرقون', v: 'پھٹتا', c: 'خوف', fictional: true },
+                              { label: 'پتھر + کروکس + ٹوٹتا (حقیقی)', n: 'کروکس', v: 'ٹوٹتا', c: 'پتھر', fictional: true },
+                              { label: 'دھوکہ + کروکس + ٹوٹتا (استعاراتی)', n: 'کروکس', v: 'ٹوٹتا', c: 'دھوکہ', fictional: true },
+                              { label: 'آگ + بلمبا + پگھلتا', n: 'بلمبا', v: 'پگھلتا', c: 'آگ', fictional: true },
+                            ].map((preset) => {
+                              const tooltipText = FICTIONAL_TEST_NOUN_TOOLTIPS[preset.n];
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  title={tooltipText}
+                                  onClick={() => {
+                                    setLabNoun(preset.n);
+                                    setLabVerb(preset.v);
+                                    setLabCause(preset.c);
+                                    if (tooltipText) {
+                                      setActiveFictionalTooltip(preset.n);
+                                    } else {
+                                      setActiveFictionalTooltip(null);
+                                    }
+                                  }}
+                                  className={`px-2 py-1 rounded bg-[#0D1420] border text-slate-300 hover:border-cyan-500/50 hover:text-cyan-200 transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                                    preset.fictional
+                                      ? 'border-slate-700'
+                                      : 'border-emerald-500/40 text-emerald-200'
+                                  }`}
+                                >
+                                  <span>{preset.label}</span>
+                                  {preset.fictional && (
+                                    <span className="text-[10px] text-amber-300/90">(فرضی)</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Part 8.3 Issue 2A & 2B: Explicit Fictional Test Nouns Note + Hover/Tap Tooltips */}
+                          <div className="bg-[#0D1420] border border-slate-800/90 rounded-md px-3 py-2 space-y-2">
+                            <div className="flex items-start gap-2 text-[11px] text-slate-300 leading-relaxed">
+                              <Info className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                              <span>
+                                نوٹ: کروکس، بلمبا اور زرقون فرضی نام ہیں — صرف تجربے کے لیے۔ یہ اصل لغت میں شامل نہیں ہیں۔
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {(['کروکس', 'بلمبا', 'زرقون'] as const).map((fName) => {
+                                const defText = FICTIONAL_TEST_NOUN_TOOLTIPS[fName];
+                                const isOpen = activeFictionalTooltip === fName;
+                                return (
+                                  <div key={fName} className="relative group inline-block">
+                                    <button
+                                      type="button"
+                                      title={defText}
+                                      onClick={() =>
+                                        setActiveFictionalTooltip((prev) =>
+                                          prev === fName ? null : fName
+                                        )
+                                      }
+                                      onMouseEnter={() => setActiveFictionalTooltip(fName)}
+                                      onMouseLeave={() =>
+                                        setActiveFictionalTooltip((prev) =>
+                                          prev === fName ? null : prev
+                                        )
+                                      }
+                                      className={`px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer inline-flex items-center gap-1 ${
+                                        isOpen
+                                          ? 'bg-amber-950/50 border-amber-400/70 text-amber-200'
+                                          : 'bg-[#070B12] border-slate-700/80 text-slate-300 hover:border-amber-400/60 hover:text-amber-200'
+                                      }`}
+                                    >
+                                      <span>{fName}</span>
+                                      <span className="text-[10px] text-amber-400/90">؟</span>
+                                    </button>
+                                    {isOpen && (
+                                      <div
+                                        role="tooltip"
+                                        className="absolute z-20 bottom-full mb-1.5 right-0 whitespace-nowrap rounded-md bg-slate-950 border border-amber-500/50 px-2.5 py-1.5 text-[11px] text-amber-100 shadow-lg"
+                                      >
+                                        {defText}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                              {activeFictionalTooltip &&
+                                FICTIONAL_TEST_NOUN_TOOLTIPS[activeFictionalTooltip] && (
+                                  <span className="text-[11px] text-amber-200/95">
+                                    • {FICTIONAL_TEST_NOUN_TOOLTIPS[activeFictionalTooltip]}
+                                  </span>
+                                )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Lab Inputs */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <label className="space-y-1">
+                            <span className="text-slate-400 block">فرضی/نامعلوم اسم</span>
+                            <input
+                              type="text"
+                              value={labNoun}
+                              onChange={(e) => setLabNoun(e.target.value)}
+                              className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-slate-400 block">فعل / عمل</span>
+                            <input
+                              type="text"
+                              value={labVerb}
+                              onChange={(e) => setLabVerb(e.target.value)}
+                              className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                            />
+                          </label>
+                          <label className="space-y-1">
+                            <span className="text-slate-400 block">سبب (مادی یا غیر مادی)</span>
+                            <input
+                              type="text"
+                              value={labCause}
+                              onChange={(e) => setLabCause(e.target.value)}
+                              className="w-full bg-[#0D1420] border border-slate-800 rounded px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-cyan-500/60"
+                            />
+                          </label>
+                        </div>
+
+                        {/* Part 8.3 Issue 1: Three-Layer Transparent Lab Result Card (Part 7 + Part 4 + Part 8) */}
+                        <div className="bg-[#0D1420] border border-cyan-500/35 rounded-lg p-3.5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-slate-100">
+                                اسم: {labResult.targetWord}
+                              </span>
+                              {activeFictionalDef ? (
+                                <span
+                                  title={activeFictionalDef}
+                                  className="px-2 py-0.5 rounded border border-amber-500/40 bg-amber-950/35 text-[11px] text-amber-200"
+                                >
+                                  {activeFictionalDef}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded border border-slate-700 bg-[#070B12] text-[11px] text-slate-300">
+                                  {labResult.isUnknownNoun
+                                    ? 'نامعلوم / غیر لغوی اسم'
+                                    : 'لغت کا اسم (اندھا تجزیہ)'}
+                                </span>
+                              )}
+                            </div>
+
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                                labResult.isMetaphorical
+                                  ? 'bg-amber-950/40 border-amber-500/45 text-amber-300'
+                                  : 'bg-cyan-950/40 border-cyan-500/45 text-cyan-200'
+                              }`}
+                            >
+                              {labResult.isMetaphorical
+                                ? 'استعاراتی / مجازی (Bit 15 = 1)'
+                                : 'حقیقی مادی (Bit 15 = 0)'}
+                            </span>
+                          </div>
+
+                          {/* Three Layers Side-by-Side */}
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                            {/* Layer 1: Part 7 Letter Hint */}
+                            <div className="bg-[#070B12] border border-slate-800 rounded-md p-3 space-y-1.5">
+                              <div className="font-semibold text-cyan-300">
+                                ① حروف کا اشارہ (Part 7)
+                              </div>
+                              <div
+                                dir="ltr"
+                                className="font-mono text-[11px] text-slate-200 break-all leading-relaxed"
+                              >
+                                {labResult.letterPrior.formulaExpr}
+                              </div>
+                              <div className="text-xs font-semibold text-cyan-200">
+                                ← L{labResult.letterPrior.letterLaw} ({labResult.letterPrior.letterLawNameUr})
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                ساختی اشارہ (مادہ: {labResult.letterPrior.stem})
+                              </div>
+                            </div>
+
+                            {/* Layer 2: Part 4 Governing Cause */}
+                            <div className="bg-[#070B12] border border-slate-800 rounded-md p-3 space-y-1.5">
+                              <div className="font-semibold text-amber-300">
+                                ② حاکم سبب (Part 4)
+                              </div>
+                              <div className="text-xs font-semibold text-slate-100">
+                                <span dir="ltr" className="font-mono text-amber-300">
+                                  {labResult.causeDisambiguation.governingLawId}
+                                </span>{' '}
+                                ({labResult.causeDisambiguation.causeTerm})
+                              </div>
+                              <div className="text-[11px] text-slate-300">
+                                قانون: {labResult.causeDisambiguation.governingLawNameUr} ·{' '}
+                                {labResult.causeDisambiguation.domain === 'abstract'
+                                  ? 'غیر مادی / جذباتی'
+                                  : 'مادی / طبیعی'}
+                              </div>
+                            </div>
+
+                            {/* Layer 3: Part 8 16-Bit Functional Essence */}
+                            <div className="bg-[#070B12] border border-slate-800 rounded-md p-3 space-y-1.5">
+                              <div className="font-semibold text-emerald-300">
+                                ③ فعلی ماہیت (Part 8)
+                              </div>
+                              <div
+                                dir="ltr"
+                                className="font-mono tabular-nums text-[11px] font-bold text-cyan-300"
+                              >
+                                {labResult.vectorBitsGrouped} ({labResult.vectorHex16})
+                              </div>
+                              <div className="text-[11px] text-slate-200 leading-relaxed">
+                                {labActiveLabelsUr || '—'}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Structural vs Functional Clarity Note */}
+                          <div className="bg-[#070B12] border border-cyan-500/20 rounded-md px-3 py-2 text-[11px] text-cyan-100/90 leading-relaxed">
+                            نوٹ: حروف کا اشارہ (L{labResult.letterPrior.letterLaw} ·{' '}
+                            {labResult.letterPrior.letterLawNameUr}) ساختی سطح ہے اور فعلی ماہیت (
+                            <span dir="ltr" className="font-mono text-cyan-300">
+                              {labResult.vectorHex16}
+                            </span>
+                            ) عملی سطح — دونوں الگ سطحیں ہیں اور ایک دوسرے کی تکمیل کرتی ہیں۔
+                          </div>
+
+                          <p className="text-slate-300 leading-relaxed">
+                            {labResult.deducedDefinitionUr}
+                          </p>
+
+                          {/* Example Comparison: ٹائر vs زرقون (Same 0xF00A, Different Letter Arithmetic) */}
+                          <div className="pt-2.5 border-t border-slate-800/80 space-y-1.5">
+                            <div className="text-[11px] font-semibold text-slate-400">
+                              مثال تقابل (ایک جیسی فعلی ماہیت بمقابلہ الگ حروفی ساخت):
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                              <div className="bg-[#070B12] border border-slate-800/80 rounded px-2.5 py-2 space-y-0.5">
+                                <div className="font-semibold text-emerald-200">
+                                  «ٹائر» + گرمی + پھٹتا (اصل لغت)
+                                </div>
+                                <div dir="ltr" className="font-mono text-slate-300">
+                                  Part 7: {tireComparison.letterPrior.formulaExpr} → L{tireComparison.letterPrior.letterLaw}
+                                </div>
+                                <div dir="ltr" className="font-mono text-cyan-300">
+                                  Part 8: {tireComparison.vectorHex16}
+                                </div>
+                              </div>
+                              <div className="bg-[#070B12] border border-slate-800/80 rounded px-2.5 py-2 space-y-0.5">
+                                <div className="font-semibold text-amber-200">
+                                  «زرقون» + گرمی + پھٹتا (فرضی تجرباتی)
+                                </div>
+                                <div dir="ltr" className="font-mono text-slate-300">
+                                  Part 7: {zarqoonComparison.letterPrior.formulaExpr} → L{zarqoonComparison.letterPrior.letterLaw}
+                                </div>
+                                <div dir="ltr" className="font-mono text-cyan-300">
+                                  Part 8: {zarqoonComparison.vectorHex16}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Section 8.3A #4: Lab-to-Main CTA */}
+                          {onUseLabInMain && (
+                            <div className="pt-2 border-t border-slate-800/80 flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const cleanN = labNoun.trim() || 'زرقون';
+                                  const cleanV = labVerb.trim() || 'پھٹتا';
+                                  const cleanC = labCause.trim() || 'گرمی';
+                                  const composedQuery = labResult.isMetaphorical
+                                    ? `${cleanC} سے ${cleanN} کیوں ${cleanV} ہے؟`
+                                    : `${cleanC} میں ${cleanN} کیوں ${cleanV} ہے؟`;
+                                  onUseLabInMain(composedQuery);
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-cyan-500/15 border border-cyan-500/45 text-cyan-200 font-semibold hover:bg-cyan-500/25 transition-colors cursor-pointer"
+                              >
+                                <span>اس نتیجے کو مرکزی تجزیے میں استعمال کریں</span>
+                                <ArrowUpRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+          </article>
+        );
+      })()}
 
       {/* CARD 3: Final Equation, Verification Verdict & Object-Specific Practical Counter-Balance (=) */}
       <article className="circuit-panel rounded-xl p-5 sm:p-6">
