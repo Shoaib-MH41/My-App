@@ -47,6 +47,32 @@ function obliqueVerbUr(word: string): string {
   return word;
 }
 
+/**
+ * Prevents duplicate "ایک ایک" when propertyUr already starts with "ایک ".
+ */
+function ensureSingleIndefiniteUr(propertyUr: string): string {
+  const trimmed = propertyUr.trim();
+  return trimmed.startsWith('ایک ') ? trimmed : `ایک ${trimmed}`;
+}
+
+/**
+ * Detects negation, absence, or delay in the query/fact so outcomes reflect disruption rather than false harmony.
+ */
+function hasNegationOrDelay(fact: ParsedFact, wordProperties: WordPropertyEntry[]): boolean {
+  const delayKeywords = ['تاخیر', 'نہ', 'نہیں', 'بغیر', 'کمی', 'محرومی', 'رکاوٹ', 'ناانصافی', 'delay', 'without', 'lack', 'denied', 'no ', 'not '];
+  const combinedText = [
+    fact.rawQuery || '',
+    fact.subject || '',
+    fact.cause || '',
+    fact.effect || '',
+    ...wordProperties.map((w) => w.word),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  return delayKeywords.some((kw) => combinedText.includes(kw));
+}
+
 function lowerFirst(str: string): string {
   if (!str) return str;
   return str.charAt(0).toLowerCase() + str.slice(1);
@@ -619,26 +645,7 @@ export function weaveNaturalNarrative(
 // ============================================================================
 // PART 4F — NARRATIVE REALIGNMENT BRIDGE (PATH-DRIVEN WEAVER)
 // ============================================================================
-// WHY THE WEAVER FOLLOWS THE DERIVATION PATH (NOT DICTIONARY SIGNATURES):
-// Previously, the weaver received two conflicting inputs:
-//   (A) Part 4's searched derivation path (e.g. [L2, L6, L1]), and
-//   (B) Raw 8-bit dictionary signatures of matched words (e.g. ٹائر = L1+L5+L6).
-// Reading dictionary signatures injected unsearched laws (like L5) and produced
-// multi-badge steps that contradicted the constraint search proof.
-//
-// Under Part 4F's strict contract:
-//   weaveFromDerivationPath(fact, derivationPath, wordProperties, counterBalance)
-//   1. `derivationPath` is the SOLE source of logical truth.
-//   2. `stages.length === derivationPath.length` (strict 1:1 mapping).
-//   3. Each stage carries EXACTLY ONE law badge matching `derivationPath[i]`.
-//   4. `wordProperties` (from Part 3's semantic enrichment) are used ONLY as
-//      substitution vocabulary (nouns, pronouns, properties)—NEVER as logic.
-// ============================================================================
 
-/**
- * Extracts pure semantic vocabulary properties from matched tokens.
- * Deliberately strips 8-bit dictionary signatures so the weaver CANNOT read them.
- */
 export function extractWordProperties(matchedTokens: MatchedToken[]): WordPropertyEntry[] {
   const seen = new Set<string>();
   const list: WordPropertyEntry[] = [];
@@ -658,11 +665,6 @@ export function extractWordProperties(matchedTokens: MatchedToken[]): WordProper
   return list;
 }
 
-/**
- * Strict Part 4F.4 Regression Assertion Layer:
- * Guarantees 1-to-1 correspondence between Derivation Path and Narrative Steps,
- * and strictly enforces ONE law badge per step.
- */
 export function assertNarrativeMatchesPath(
   stages: WovenNarrativeStage[],
   derivationPath: DerivationStep[]
@@ -744,17 +746,6 @@ function buildRoleBundleFromProperties(wordProperties: WordPropertyEntry[]): Sem
   return { force, container, medium, process, state, all: wrapped, domain };
 }
 
-/**
- * Matches the best vocabulary entry from wordProperties for a given Law (Section 4F.2 Step 2):
- *   L1 -> prefers "process" words (پھٹنا، حرکت، رکنا)
- *   L2 -> prefers "force" words (گرمی، توانائی، طاقت)
- *   L3 -> prefers "medium" or "force" words (افواہ، خوف، لہر)
- *   L4 -> prefers optical/perspective words
- *   L5 -> prefers "container" words (معاشرہ، ٹائر، دل)
- *   L6 -> prefers "container" + "medium" words (ٹائر، ہوا، پانی، افواہ)
- *   L7 -> prefers "process" / restraint words (روکنا، تقسیم، وقفہ)
- *   L8 -> prefers "state" / logic words (منطق، سچ، ثبوت)
- */
 function pickVocabularyForLaw(
   constraintId: ConstraintId,
   wordProperties: WordPropertyEntry[]
@@ -814,7 +805,8 @@ function weaveSingleLawStep(
   fact: ParsedFact,
   wordProperties: WordPropertyEntry[],
   domain: SemanticDomain,
-  unknownCauseFlag?: string
+  unknownCauseFlag?: string,
+  negatedOrDelayed = false
 ): WovenNarrativeStage {
   const law = FUNDAMENTAL_LAWS[step.bitIndex];
   const transition = getTransitionForIndex(index, total);
@@ -866,10 +858,18 @@ function weaveSingleLawStep(
     case 'L6': {
       if (container && (domain === 'thermal' || container.word === 'ٹائر')) {
         const containerPronoun = obliqueUr(container.profile.pronounUr);
+        const descUr = ensureSingleIndefiniteUr(container.profile.propertyUr);
         headingUr = `${stagePrefixUr} — بڑھتا اندرونی دباؤ`;
         headingEn = `${stagePrefixEn} — Rising Internal Pressure`;
-        paragraphUr = `چونکہ ${container.word} ایک ${container.profile.propertyUr}، اس لیے ${containerPronoun} میں پھیلتی ہوئی ہوا کو باہر نکلنے کا راستہ نہیں ملتا اور اندرونی دیواروں پر دباؤ زیادہ سے کم کی سمت مسلسل بڑھتا جاتا ہے۔`;
+        paragraphUr = `چونکہ ${container.word} ${descUr}، اس لیے ${containerPronoun} میں پھیلتی ہوئی ہوا کو باہر نکلنے کا راستہ نہیں ملتا اور اندرونی دیواروں پر دباؤ زیادہ سے کم کی سمت مسلسل بڑھتا جاتا ہے۔`;
         paragraphEn = `because the ${container.english} is ${lowerFirst(container.profile.propertyEn)}, expanding air cannot escape ${container.profile.pronounEn}, driving a steep high-to-low pressure gradient against its walls.`;
+      } else if (negatedOrDelayed) {
+        const subjectUr = fact.subject || primary?.word || 'نظام';
+        const subjectEn = primary?.english || fact.subject || 'the system';
+        headingUr = `${stagePrefixUr} — رکاوٹ اور بڑھتا ہوا دباؤ`;
+        headingEn = `${stagePrefixEn} — Obstruction & Mounting Tension`;
+        paragraphUr = `${subjectUr} میں تاخیر یا محرومی کے باعث فطری بہاؤ رک جاتا ہے، جس سے افراد کے اندر بے چینی، بداعتمادی اور دباؤ مسلسل جمع ہونے لگتا ہے۔`;
+        paragraphEn = `delay or denial in ${subjectEn} blocks natural resolution, causing frustration, distrust, and internal tension to accumulate steadily.`;
       } else if ((domain === 'social' || fact.scale === 'macro') && (medium || force)) {
         const subjectUr = force?.word || fact.subject;
         const containerUr = container ? obliqueUr(container.profile.pronounUr) : 'اجتماعی فضا';
@@ -899,6 +899,13 @@ function weaveSingleLawStep(
         headingEn = `${stagePrefixEn} — Threshold Failure & Reaction`;
         paragraphUr = `جب یہ بڑھتا ہوا دباؤ ${containerPronoun} کی برداشت کی آخری حد پار کر لیتا ہے، تو فطری توازن بحال کرنے کے لیے اندرونی ہوا شدت سے باہر نکلتی ہے اور ${container.word} پھٹ جاتا ہے۔`;
         paragraphEn = `once mounting pressure exceeds the tensile limit of ${container.profile.pronounEn}, trapped air discharges violently to restore equilibrium and the ${container.english} bursts.`;
+      } else if (negatedOrDelayed) {
+        const subjectUr = fact.subject || primary?.word || 'نظام';
+        const subjectEn = primary?.english || fact.subject || 'the system';
+        headingUr = `${stagePrefixUr} — توازن کا ٹوٹنا اور منفی ردِعمل`;
+        headingEn = `${stagePrefixEn} — Equilibrium Breakdown & Counter-Reaction`;
+        paragraphUr = `جب ${subjectUr} کا توازن بحال نہیں ہوتا اور محرومی یا تاخیر حد سے بڑھ جاتی ہے، تو عمل اور ردِعمل کے قانون کے تحت بے اطمینانی، بداعتمادی اور انتشار کی صورت میں شدید ردِعمل سامنے آتا ہے۔`;
+        paragraphEn = `when ${subjectEn} is delayed or denied beyond tolerance, the law of action and reaction triggers unrest, distrust, and systemic breakdown rather than harmony.`;
       } else if (domain === 'emotional' && force) {
         headingUr = `${stagePrefixUr} — ذہنی توازن کی بحالی`;
         headingEn = `${stagePrefixEn} — Restored Behavioral Equilibrium`;
@@ -963,10 +970,18 @@ function weaveSingleLawStep(
     case 'L8': {
       const logicWordUr = state?.word || medium?.word || 'منطق';
       const logicWordEn = state?.english || medium?.english || 'logic';
-      headingUr = `${stagePrefixUr} — منطقی جانچ اور تصدیق`;
-      headingEn = `${stagePrefixEn} — Logical Audit & Verification`;
-      paragraphUr = `${logicWordUr} فوری اور غیر مصدقہ ردِعمل کے بجائے سبب، ثبوت اور ممکنہ انجام کو سچ اور جھوٹ کے قطعی معیار پر پرکھتی ہے۔`;
-      paragraphEn = `${logicWordEn} audits the trigger, evidence, and consequences against clear binary truth criteria before reaction occurs.`;
+      headingUr = negatedOrDelayed
+        ? `${stagePrefixUr} — منطقی معیار کی پامالی`
+        : `${stagePrefixUr} — منطقی جانچ اور تصدیق`;
+      headingEn = negatedOrDelayed
+        ? `${stagePrefixEn} — Violation of Logical Standard`
+        : `${stagePrefixEn} — Logical Audit & Verification`;
+      paragraphUr = negatedOrDelayed
+        ? `${logicWordUr} کا تقاضا ہے کہ ہر عمل کا فوری اور مساوی صلہ دیا جائے؛ جب اس شرط کو روکا یا مؤخر کیا جاتا ہے تو نظام کا اخلاقی و منطقی توازن بگڑ جاتا ہے۔`
+        : `${logicWordUr} فوری اور غیر مصدقہ ردِعمل کے بجائے سبب، ثبوت اور ممکنہ انجام کو سچ اور جھوٹ کے قطعی معیار پر پرکھتی ہے۔`;
+      paragraphEn = negatedOrDelayed
+        ? `${logicWordEn} requires timely and proportional resolution; delaying or withholding this condition fractures systemic trust and logical balance.`
+        : `${logicWordEn} audits the trigger, evidence, and consequences against clear binary truth criteria before reaction occurs.`;
       break;
     }
   }
@@ -980,7 +995,6 @@ function weaveSingleLawStep(
     headingEn,
     paragraphUr,
     paragraphEn,
-    // STRICT PART 4F RULE: EXACTLY ONE LAW BADGE PER STEP
     laws: [makeSingleLawBadge(step.bitIndex)],
   };
 }
@@ -988,9 +1002,6 @@ function weaveSingleLawStep(
 /**
  * PART 4F NEW WEAVER CONTRACT:
  *   weaveFromDerivationPath(fact, derivationPath, wordProperties, counterBalance) -> NarrativeWeave
- *
- * Follows `derivationPath` as THE sole logic source of truth and uses `wordProperties`
- * strictly for semantic vocabulary substitution.
  */
 export function weaveFromDerivationPath(
   fact: ParsedFact,
@@ -1007,8 +1018,8 @@ export function weaveFromDerivationPath(
 ): NarrativeWeave {
   const bundle = buildRoleBundleFromProperties(wordProperties);
   const violations = meta?.violations ?? [];
+  const negatedOrDelayed = hasNegationOrDelay(fact, wordProperties);
 
-  // TEST E: Constraint Violation / Impossible Question — Do NOT render a violated derivation narrative!
   if (violations.length > 0) {
     const primaryV = violations[0];
     const solutions: WovenSolutionItem[] = violations.map((v) => {
@@ -1044,7 +1055,6 @@ export function weaveFromDerivationPath(
     };
   }
 
-  // STEP 1–4: Strictly 1 narrative stage per law in derivationPath, in exact path order
   const stages: WovenNarrativeStage[] = derivationPath.map((step, i) =>
     weaveSingleLawStep(
       step,
@@ -1053,11 +1063,11 @@ export function weaveFromDerivationPath(
       fact,
       wordProperties,
       bundle.domain,
-      meta?.unknownCauseFlag
+      meta?.unknownCauseFlag,
+      negatedOrDelayed
     )
   );
 
-  // STEP 5: Strict Assertion Check (catches any regression immediately)
   const assertionError = assertNarrativeMatchesPath(stages, derivationPath);
   const safeStages = assertionError ? [] : stages;
 
