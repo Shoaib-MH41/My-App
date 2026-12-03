@@ -71,6 +71,25 @@ import type {
 } from '../types/octalogic';
 
 /**
+ * Extra Urdu & English functional/auxiliary words that must never be flagged as unknown `x`.
+ */
+const EXTRA_GRAMMAR_STOPWORDS = new Set<string>([
+  'کا', 'کے', 'کی', 'کو', 'میں', 'سے', 'پر', 'نے', 'تک', 'لیے', 'لئے',
+  'جائے', 'جائیں', 'جا', 'جاتا', 'جاتی', 'جاتے', 'گیا', 'گئی', 'گئے',
+  'تو', 'کیا', 'کیوں', 'کیسے', 'کب', 'کہاں', 'کون', 'کس', 'کسی', 'کچھ',
+  'دو', 'درمیان', 'بیچ', 'ساتھ', 'بعد', 'پہلے', 'اوپر', 'نیچے', 'اندر', 'باہر',
+  'ملے', 'ملا', 'ملی', 'ملنا', 'ملتا', 'ملتی', 'ملتے',
+  'ہو', 'ہوتا', 'ہوتی', 'ہوتے', 'ہوا', 'ہوئی', 'ہوئے', 'ہیں', 'ہے', 'تھا', 'تھی', 'تھے', 'گا', 'گی', 'گے',
+  'کر', 'کرو', 'کرے', 'کریں', 'کرتا', 'کرتی', 'کرتے', 'کیا', 'کیے',
+  'اگر', 'جب', 'تب', 'مگر', 'لیکن', 'اور', 'یا', 'بھی', 'ہی', 'بس',
+  'یہ', 'وہ', 'اس', 'ان', 'جس', 'جن', 'جو', 'اپنا', 'اپنے', 'اپنی',
+  'ایک', 'سب', 'ہر', 'بہت', 'زیادہ', 'کم',
+  'is', 'are', 'am', 'was', 'were', 'be', 'been', 'being',
+  'the', 'a', 'an', 'of', 'to', 'in', 'on', 'at', 'for', 'with', 'by', 'from',
+  'what', 'why', 'how', 'when', 'where', 'who', 'which', 'if', 'then', 'and', 'or', 'it', 'this', 'that',
+]);
+
+/**
  * Normalize Arabic/Urdu & Latin characters so matching is 100% deterministic offline.
  */
 export function normalizeToken(raw: string): string {
@@ -133,7 +152,6 @@ function buildLookupMap(dictionary: DictionaryEntry[]): Map<string, DictionaryEn
     ];
     for (const key of keys) {
       if (!key) continue;
-      // Split multi-word english equivalents like "Heat / Temperature" too
       const subKeys = key.split(/[/,،]/).map((s) => normalizeToken(s));
       for (const nk of subKeys) {
         if (nk && !map.has(nk)) {
@@ -147,7 +165,6 @@ function buildLookupMap(dictionary: DictionaryEntry[]): Map<string, DictionaryEn
 
 // ============================================================================
 // STEP 1 — TOKENIZER
-// Split Urdu/English input into ordered tokens, detect connectors, preserve RTL.
 // ============================================================================
 export function tokenizeInput(inputText: string): {
   tokens: TokenStreamItem[];
@@ -216,7 +233,6 @@ export function tokenizeInput(inputText: string): {
 
 // ============================================================================
 // STEP 2 — LOOKUP & MORPHOLOGY
-// Apply stemmer -> check 300-word dictionary -> load {signature, role} or x (00000000).
 // ============================================================================
 export function lookupAndMorphology(
   tokenStream: TokenStreamItem[],
@@ -272,7 +288,6 @@ export function lookupAndMorphology(
       continue;
     }
 
-    // Stemmer -> dictionary lookup
     let entry = lookup.get(norm);
     if (!entry) {
       const stems = stemWord(norm);
@@ -285,12 +300,10 @@ export function lookupAndMorphology(
       }
     }
 
-    // Note: words like 'کی وجہ سے' or 'اگر' act as connectors first unless they are core roots like 'سبب'
     if (
       tok.connectorKind === 'cause' &&
       !['سبب', 'وجہ', 'cause', 'origin'].includes(norm)
     ) {
-      // Words preceding "کی وجہ سے" were cause; words following switch toward effect
       currentClauseBias = hasCausePhrase ? 'effect' : 'cause';
       matchedTokens.push({
         raw: tok.raw,
@@ -380,7 +393,12 @@ export function lookupAndMorphology(
       continue;
     }
 
-    if (STOP_WORDS.has(norm) || norm.length <= 1 || /^\d+$/.test(norm)) {
+    if (
+      STOP_WORDS.has(norm) ||
+      EXTRA_GRAMMAR_STOPWORDS.has(norm) ||
+      norm.length <= 1 ||
+      /^\d+$/.test(norm)
+    ) {
       matchedTokens.push({
         raw: tok.raw,
         normalized: norm,
@@ -590,8 +608,6 @@ function evaluateEmergentScale(scale: ScaleLevel, activeMask: number): EmergentC
 
 // ============================================================================
 // STEP 3 — SIGNATURE COMBINATION
-// Combine signatures via OR (additions), XOR (alternatives), NOT (negations)
-// while preserving Cause / Mechanism / Effect role masks.
 // ============================================================================
 export function combineSignatures(
   matchedTokens: MatchedToken[],
@@ -632,7 +648,6 @@ export function combineSignatures(
         stage: tok.stage,
       });
     } else if (op === 'NOT') {
-      // Preserve the negated root's active law bits in the combined register while marking NOT polarity
       combinedMask = (combinedMask | tok.mask) & 0xff;
       bitwiseTrace.push({
         word: tok.raw,
@@ -652,7 +667,6 @@ export function combineSignatures(
       });
     }
 
-    // Preserve stage role masks through combination
     if (tok.stage === 'cause') {
       causeMask = op === 'XOR' && causeMask !== 0 ? (causeMask ^ tok.mask) & 0xff : (causeMask | tok.mask) & 0xff;
     } else if (tok.stage === 'mechanism') {
@@ -696,9 +710,6 @@ export function combineSignatures(
   };
 }
 
-/**
- * Contextual bilingual law explanation generator with chained reference to previous step.
- */
 function generateLawStepDetail(
   lawIndex: LawIndex,
   stage: ClauseStage,
@@ -831,7 +842,6 @@ function generateLawStepDetail(
 
 // ============================================================================
 // STEP 4 — INFERENCE CHAIN GENERATOR
-// Generate Cause -> Mechanism -> Effect steps with explicit chained references.
 // ============================================================================
 export function generateInferenceChain(
   combined: CombinedSignatureState,
@@ -855,7 +865,6 @@ export function generateInferenceChain(
     for (const tok of stageTokens) {
       const lawIndices = getActiveLawIndices(tok.mask);
       for (const idx of lawIndices) {
-        // Respect XOR cancellation: only emit laws still active in combined.activeMask
         if (!isBitActive(combined.activeMask, idx)) continue;
         const existing = stageLawToWords.get(idx);
         if (existing) {
@@ -892,7 +901,6 @@ export function generateInferenceChain(
     }
   }
 
-  // Append Rule C Macro Emergent amplification step referencing prior step
   if (combined.emergent.triggered) {
     const prevStep = inferenceChain[inferenceChain.length - 1];
     inferenceChain.push({
@@ -921,11 +929,6 @@ export function generateInferenceChain(
   return inferenceChain;
 }
 
-// ============================================================================
-// PART 1 SECTION 5 + PART 4F.3 — COMPLEMENTARY LAWS TABLE LOOKUP (NO XOR!)
-// Counter-Balance is a SEPARATE derivation path retrieved from the table,
-// NEVER computed via bitwise XOR.
-// ============================================================================
 const COMPLEMENTARY_LAW_TABLE: Record<
   ConstraintId,
   { counterId: ConstraintId; actionHintUr: string; actionHintEn: string }
@@ -992,7 +995,7 @@ function indexToConstraintId(idx: LawIndex): ConstraintId {
 }
 
 // ============================================================================
-// STEP 5 — SOLUTION / COUNTER-BALANCE GENERATOR (TWO-PATH TABLE LOOKUP, NO XOR)
+// STEP 5 — SOLUTION / COUNTER-BALANCE GENERATOR
 // ============================================================================
 export function generateCounterBalance(
   combined: Pick<CombinedSignatureState, 'activeMask' | 'scale' | 'emergent' | 'negationTriggers'>,
@@ -1001,7 +1004,6 @@ export function generateCounterBalance(
   const { activeMask, scale, emergent, negationTriggers } = combined;
   const hasNegation = negationTriggers.length > 0;
 
-  // Determine Problem Path from Part 4 Derivation Path (primary) or active switchboard bits (manual fallback)
   const problemPath: ConstraintId[] =
     derivationPath.length > 0
       ? derivationPath.map((s) => s.constraintId)
@@ -1031,7 +1033,6 @@ export function generateCounterBalance(
     };
   }
 
-  // Table lookup: map every law in the Problem Path to its Complementary Law (zero XOR!)
   const lawCounterMappings: LawCounterMapping[] = [];
   const counterSet = new Set<ConstraintId>();
   const strategyUr: string[] = [];
@@ -1067,7 +1068,6 @@ export function generateCounterBalance(
     );
   }
 
-  // Rule C macro emergence safeguard: ensure L8 (Verification) is included on macro cascades
   if ((emergent.triggered || scale === 'macro') && !counterSet.has('L8')) {
     counterSet.add('L8');
     strategyUr.push(
@@ -1078,7 +1078,6 @@ export function generateCounterBalance(
     );
   }
 
-  // Order the Counter Path deterministically (e.g. L2 -> L6 -> L1 produces Counter Path L7 -> L4 -> L8)
   const counterPath = Array.from(counterSet).sort(
     (a, b) => COUNTER_PATH_PRIORITY[a] - COUNTER_PATH_PRIORITY[b]
   );
@@ -1116,8 +1115,6 @@ export function generateCounterBalance(
 
 // ============================================================================
 // STEP 6 — VERIFY MODE (توازن جانچیں =)
-// Check for Effect w/o Cause, Law 2 (Energy Conservation/Vanishing),
-// Law 1 (Action w/o Reaction), Law 8 Contradiction, Scale Fallacy, Runaway Flow.
 // ============================================================================
 export function verifyLogicBalance(
   rawText: string,
@@ -1135,7 +1132,6 @@ export function verifyLogicBalance(
   );
   const allNorms = new Set(matchedTokens.map((t) => t.normalized));
 
-  // 1. Law 2 Violation (A): Free energy / output from nothing
   const freeEnergyPatterns = [
     'بغیر محنت', 'بغیر توانائی', 'بغیر سبب', 'بغیر وجہ', 'بغیر قوت', 'بلا سبب', 'خودبخود', 'خود بخود', 'کچھ نہیں سے', 'مفت توانائی',
     'without energy', 'without effort', 'without work', 'without cause', 'from nothing', 'out of nothing', 'perpetual motion', 'spontaneously',
@@ -1159,7 +1155,6 @@ export function verifyLogicBalance(
     });
   }
 
-  // 2. Law 2 Violation (B): Energy vanishing / disappearing completely
   const energyVanishPatterns = [
     'توانائی ختم', 'توانائی ضائع', 'توانائی فنا', 'توانائی غائب', 'حرارت ختم', 'طاقت فنا',
     'energy vanishes', 'energy vanished', 'energy disappears', 'energy destroyed', 'energy is lost forever',
@@ -1183,7 +1178,6 @@ export function verifyLogicBalance(
     });
   }
 
-  // 3. Law 1 Violation: Action without Reaction (قوت/عمل کا کوئی ردِعمل نہیں)
   const noReactionPatterns = [
     'کوئی ردعمل نہیں', 'کوئی ردِعمل نہیں', 'بغیر ردعمل', 'بغیر ردِعمل', 'ردعمل نہیں ہوتا', 'ردِعمل نہیں ہوتا',
     'without reaction', 'no reaction', 'no equal reaction', 'action without reaction', 'no counter force',
@@ -1209,7 +1203,6 @@ export function verifyLogicBalance(
     });
   }
 
-  // 4. Effect Without Cause (Rule A Causality Violation)
   const hasCauseToken = matchedTokens.some((t) => t.kind === 'root' && t.stage === 'cause' && !t.negated);
   const hasEffectToken = matchedTokens.some((t) => t.kind === 'root' && t.stage === 'effect');
   if (hasEffectToken && !hasCauseToken && causeMask === 0) {
@@ -1227,7 +1220,6 @@ export function verifyLogicBalance(
     });
   }
 
-  // 5. Direct Binary Contradiction (Law 8 Violation)
   for (const [wordA, wordB, descUr, descEn] of DIRECT_OPPOSITE_PAIRS) {
     const nA = normalizeToken(wordA);
     const nB = normalizeToken(wordB);
@@ -1249,7 +1241,6 @@ export function verifyLogicBalance(
     }
   }
 
-  // 6. Scale Fallacy (Rule C)
   const hasMicro = matchedTokens.some((t) => t.kind === 'scale_micro');
   const hasMacro = matchedTokens.some((t) => t.kind === 'scale_macro');
   if (hasMicro && hasMacro && !(isBitActive(activeMask, 2) && isBitActive(activeMask, 4))) {
@@ -1267,7 +1258,6 @@ export function verifyLogicBalance(
     });
   }
 
-  // 7. Unbounded Pressure (Law 6 + Law 2 without Law 7 limit)
   if (
     isBitActive(activeMask, 5) &&
     isBitActive(activeMask, 1) &&
@@ -1327,10 +1317,8 @@ export function analyzeQuery(
 ): AnalysisResult {
   const zeroDictionaryMode = Boolean(options?.zeroDictionaryMode);
   const externalAtoms = options?.atoms;
-  // STEP 1: Tokenizer
   const { tokens, isRtlInput, hasCausePhrase, hasEffectPhrase } = tokenizeInput(inputText);
 
-  // STEP 2: Lookup & Morphology
   const {
     matchedTokens,
     unknownDeductions,
@@ -1340,9 +1328,6 @@ export function analyzeQuery(
     macroHits,
   } = lookupAndMorphology(tokens, dictionary, hasCausePhrase, hasEffectPhrase);
 
-  // Mark component words of matched atoms.json terms (e.g., "بلیک" & "ہول" in "بلیک ہول",
-  // "ماؤنٹ" & "ایورسٹ" in "ماؤنٹ ایورسٹ") as resolved so they are never treated as unknown `x`.
-  // Only touches tokens that were 'unknown'; dictionary 'root' tokens and all engine math remain untouched.
   const resolvedAtomWords = getResolvedAtomComponentWords(inputText, externalAtoms);
   const resolvedMatchedTokens =
     resolvedAtomWords.size > 0
@@ -1357,7 +1342,6 @@ export function analyzeQuery(
       ? unknownDeductions.filter((u) => !resolvedAtomWords.has(normalizeAtomToken(u.word)))
       : unknownDeductions;
 
-  // STEP 3: Signature Combination (OR / XOR / NOT + Role Preservation)
   const combined = combineSignatures(
     resolvedMatchedTokens,
     microHits,
@@ -1366,10 +1350,8 @@ export function analyzeQuery(
     negationTriggers
   );
 
-  // STEP 4: Chained Inference Chain Generator (Cause -> Mechanism -> Effect)
   const inferenceChain = generateInferenceChain(combined, resolvedMatchedTokens);
 
-  // PART 4: Constraint-Based Symbolic Reasoning & Backtracking Search Engine
   const parsedFact = parseQuestionToFact(
     inputText,
     resolvedMatchedTokens,
@@ -1378,14 +1360,12 @@ export function analyzeQuery(
   );
   const constraintSearch = searchConstraintDerivation(parsedFact);
 
-  // PART 7 (7.5): Zero-Dictionary Alphabet Summation Engine (Strictly Additive)
   const zeroDictionary = analyzeZeroDictionarySentence(
     inputText,
     dictionary,
     zeroDictionaryMode
   );
 
-  // PART 8 (8.2): Zero-Noun Reverse Deduction & 16-Bit Property Vector (Strictly Additive)
   const reverseDeduction = deduceZeroNounObjects(
     inputText,
     parsedFact,
@@ -1395,7 +1375,6 @@ export function analyzeQuery(
     dictionary
   );
 
-  // EXTERNAL ATOMS KNOWLEDGE BASE & 4-STEP FALLBACK CHAIN (Strictly Additive)
   const atomsLookup = resolveQueryWithAtomsFallback(
     inputText,
     externalAtoms,
@@ -1403,8 +1382,6 @@ export function analyzeQuery(
     reverseDeduction
   );
 
-  // If zero dictionary tokens matched (pure out-of-vocabulary query), allow Step 1 atoms.json
-  // law mask, Part 7 Zero-Dictionary law mask (when enabled), or derived constraint mask to drive the 8-bit register
   let effectiveMask =
     combined.activeMask !== 0 ? combined.activeMask : constraintSearch.derivedMask;
   if (combined.activeMask === 0 && atomsLookup) {
@@ -1445,14 +1422,11 @@ export function analyzeQuery(
           activeBits: effectiveBits,
         };
 
-  // STEP 5: Counter-Balance Generator (Part 4F.3: Table Lookup from Derivation Path, NO XOR)
   const counterBalance = generateCounterBalance(
     effectiveCombined,
     constraintSearch.derivationPath
   );
 
-  // PART 4F: Path-Driven Narrative Realignment Bridge
-  // Passes ONLY (fact, derivationPath, wordProperties) — dictionary signatures are stripped.
   const wordProperties = extractWordProperties(resolvedMatchedTokens);
   const narrative = weaveFromDerivationPath(
     parsedFact,
@@ -1468,7 +1442,6 @@ export function analyzeQuery(
     }
   );
 
-  // PART 5: Universal Algebraic Operators & Display-Only Equation Builder (x, >>, ⟳)
   const algebraicEquation = buildAlgebraicEquation(
     parsedFact,
     constraintSearch.derivationPath,
@@ -1477,15 +1450,12 @@ export function analyzeQuery(
     constraintSearch.violations
   );
 
-  // PART 6: Numeric Root & Pattern Algebra (Urdu-Only Prototype — Additive)
   let numericEquation = buildNumericSentenceEquation(
     inputText,
     constraintSearch.derivationPath,
     dictionary
   );
 
-  // PART 7G: When Zero-Dictionary Mode is ON, unknown tokens (999x) resolve directly
-  // via Alphabet Summation to Law 1–8 instead of dead-ending as 999x
   if (zeroDictionaryMode && numericEquation && numericEquation.tokens.some((t) => t.isUnknown)) {
     const resolvedTokens = numericEquation.tokens.map((tok) => {
       if (!tok.isUnknown) return tok;
@@ -1539,10 +1509,8 @@ export function analyzeQuery(
     };
   }
 
-  // When Zero-Dictionary Mode is ON, unknown words resolve to L1-L8 so 'x' fallback is suppressed
   const finalUnknownDeductions = zeroDictionaryMode ? [] : resolvedUnknownDeductions;
 
-  // STEP 6: Verify Mode (Part 2 checks + Part 4 Constraint Violations unified)
   let verification: VerificationReport | undefined;
   if (mode === 'verify') {
     const baseVerification = verifyLogicBalance(inputText, resolvedMatchedTokens, effectiveCombined);
