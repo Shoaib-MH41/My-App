@@ -39,8 +39,6 @@ function normText(s: string): string {
 
 // ============================================================================
 // PART 4 — FACT PARSER (Question -> Formal FACT Object)
-// Extracts subject, predicate, polarity, scale, unknowns, and structural cues
-// purely from grammatical/physical structure — ZERO dictionary signature lookup!
 // ============================================================================
 export function parseQuestionToFact(
   rawText: string,
@@ -54,7 +52,6 @@ export function parseQuestionToFact(
     new Set(matchedTokens.filter((t) => t.kind === 'unknown').map((t) => t.raw))
   );
 
-  // Detect question form
   const isQuestionForm =
     rawText.includes('؟') ||
     rawText.includes('?') ||
@@ -62,7 +59,6 @@ export function parseQuestionToFact(
       words.includes(q)
     );
 
-  // Structural negation / missing-cause detection ("بغیر گرمی کے", "بغیر وجہ کے", "without heat")
   let isNegatedCause = false;
   let negatedCauseTerm: string | undefined;
   const negCauseIdx = words.findIndex((w) =>
@@ -81,7 +77,6 @@ export function parseQuestionToFact(
     negatedCauseTerm = 'سبب / توانائی';
   }
 
-  // Structural directional / physical anomaly flags for violates_if evaluation
   const upwardFlowWords = ['اوپر', 'بلندی', 'upward', 'upwards', 'uphill', 'up'];
   const flowActionWords = ['بہتا', 'بہتی', 'بہنا', 'بہے', 'flow', 'flows', 'flowing', 'rise', 'rises'];
   const externalForceWords = ['پمپ', 'موٹر', 'دباؤ', 'قوت', 'طاقت', 'انجن', 'pump', 'motor', 'force', 'suction', 'capillary'];
@@ -97,7 +92,6 @@ export function parseQuestionToFact(
     mentionsFlowAction &&
     (isNegatedCause || !mentionsExternalForce);
 
-  // Energy removal or vanishing checks (L2)
   const energyTerms = ['گرمی', 'حرارت', 'توانائی', 'محنت', 'آگ', 'بجلی', 'ایندھن', 'heat', 'energy', 'effort', 'fuel', 'work'];
   const burstOrResultTerms = ['پھٹا', 'پھٹتا', 'پھٹنا', 'جلتا', 'کامیابی', 'ملتی', 'حرکت', 'burst', 'explode', 'success', 'boil', 'melt'];
   const isEnergyRemovedClaim =
@@ -118,30 +112,25 @@ export function parseQuestionToFact(
     (words.some((w) => ['توانائی', 'حرارت', 'energy', 'heat'].includes(w)) &&
       words.some((w) => ['ضائع', 'فنا', 'غائب', 'vanish', 'vanishes', 'destroyed', 'disappears'].includes(w)));
 
-  // Action without reaction (L1)
   const isNoReactionClaim =
     ['کوئی ردعمل نہیں', 'کوئی ردِعمل نہیں', 'بغیر ردعمل', 'ردعمل نہیں ہوتا', 'without reaction', 'no reaction', 'action without reaction'].some(
       (p) => cleanFull.includes(normText(p))
     );
 
-  // Unconnected influence (L3)
   const isUnconnectedInfluenceClaim =
     ['بغیر رابطے', 'بغیر واسطے', 'بغیر ربط', 'without connection', 'without path'].some((p) =>
       cleanFull.includes(p)
     ) && words.some((w) => ['اثر', 'پھیلتا', 'پھیلتی', 'influence', 'spread', 'spreads'].includes(w));
 
-  // Observation without medium (L4)
   const isObservationWithoutMedium =
     ['بغیر روشنی', 'بغیر واسطے', 'without light', 'without medium'].some((p) =>
       cleanFull.includes(p)
     ) && words.some((w) => ['دیکھ', 'دیکھنا', 'نظر', 'مشاہدہ', 'see', 'observe', 'observed'].includes(w));
 
-  // Atomic & divisible contradiction (L7)
   const isAtomicDivisibleClaim =
     words.some((w) => ['ناقابل', 'atomic', 'indivisible'].includes(w)) &&
     words.some((w) => ['تقسیم', 'divisible', 'divided'].includes(w));
 
-  // Direct contradiction (L8)
   let isDirectContradiction = false;
   for (const [a, b] of DIRECT_OPPOSITE_PAIRS) {
     const na = normText(a);
@@ -152,7 +141,6 @@ export function parseQuestionToFact(
     }
   }
 
-  // Extract concrete narrative labels (subject, predicate, container, medium, cause)
   const roots = matchedTokens.filter((t) => t.kind === 'root');
   const containerTok = roots.find((t) => t.semantic?.type === 'container');
   const forceTok = roots.find((t) => t.semantic?.type === 'force');
@@ -160,7 +148,6 @@ export function parseQuestionToFact(
   const processTok = roots.find((t) => t.semantic?.type === 'process');
   const stateTok = roots.find((t) => t.semantic?.type === 'state');
 
-  // Determine subject & predicate cleanly
   let subject =
     containerTok?.entry?.word ||
     (forceTok && mediumTok ? forceTok.entry?.word : undefined) ||
@@ -170,7 +157,6 @@ export function parseQuestionToFact(
     unknowns[0] ||
     'نظام';
 
-  // For "معاشرے میں خوف افواہ سے کیسے پھیلتا ہے؟", subject is خوف (what spreads), container is معاشرہ
   if (containerTok?.entry?.word === 'معاشرہ' && forceTok) {
     subject = forceTok.entry?.word || subject;
   }
@@ -181,7 +167,6 @@ export function parseQuestionToFact(
     roots[roots.length - 1]?.raw ||
     (mentionsFlowAction ? 'بہنا' : 'تبدیلی');
 
-  // Detect whether an unknown word sits in the causal slot (e.g. "زرقون میں ٹائر کیوں پھٹتا ہے؟" or "زرقون ٹائر کو پھاڑتا ہے")
   const hasUnknownCause = unknowns.length > 0 && (!forceTok || unknowns[0] === matchedTokens[0]?.raw);
   const causeTerm = isNegatedCause
     ? undefined
@@ -191,7 +176,10 @@ export function parseQuestionToFact(
 
   const hasExplicitCause = Boolean(causeTerm) && !isNegatedCause;
 
-  // Pure structural signals for STEP 1 Constraint Selection (NO dictionary signature lookup!)
+  const hasDelayOrDenial =
+    negationTriggers.length > 0 ||
+    words.some((w) => ['تاخیر', 'نہ', 'نہیں', 'محرومی', 'کمی', 'ناانصافی', 'delay', 'denied', 'lack'].includes(w));
+
   const involvesBurstOrRupture =
     words.some((w) =>
       ['پھٹتا', 'پھٹتی', 'پھٹنا', 'پھٹا', 'پھاڑتا', 'دھماکہ', 'ٹوٹتا', 'ٹوٹنا', 'burst', 'bursts', 'explode', 'rupture'].includes(w)
@@ -207,6 +195,7 @@ export function parseQuestionToFact(
     involvesBurstOrRupture ||
     involvesSealedVessel ||
     involvesSpread ||
+    hasDelayOrDenial ||
     words.some((w) => ['دباؤ', 'پانی', 'ہوا', 'سیلاب', 'بہاؤ', 'غصہ', 'غصے', 'pressure', 'water', 'air', 'flow', 'flood', 'anger'].includes(w));
 
   const involvesEnergy =
@@ -221,6 +210,7 @@ export function parseQuestionToFact(
     involvesBurstOrRupture ||
     involvesSealedVessel ||
     isNoReactionClaim ||
+    hasDelayOrDenial ||
     words.some((w) =>
       ['حرکت', 'دوڑ', 'گرنا', 'اٹھانا', 'ٹکر', 'دھکا', 'غصہ', 'غصے', 'روکا', 'روکنا', 'رکنا', 'تبدیلی', 'عمل', 'ردعمل', 'motion', 'move', 'stop', 'burst', 'action', 'reaction', 'force'].includes(w)
     );
@@ -246,11 +236,11 @@ export function parseQuestionToFact(
   const involvesClaimOrLogic =
     isDirectContradiction ||
     words.some((w) =>
-      ['منطق', 'منطقی', 'سچ', 'جھوٹ', 'ثبوت', 'دلیل', 'فیصلہ', 'شرط', 'مغالطہ', 'تضاد', 'logic', 'logical', 'truth', 'lie', 'proof', 'verify', 'claim', 'fallacy'].includes(w)
+      ['منطق', 'منطقی', 'سچ', 'جھوٹ', 'ثبوت', 'دلیل', 'فیصلہ', 'شرط', 'مغالطہ', 'تضاد', 'انصاف', 'logic', 'logical', 'truth', 'lie', 'proof', 'verify', 'claim', 'fallacy', 'justice'].includes(w)
     );
 
   const polarity: 'positive' | 'negative' =
-    isNegatedCause || negationTriggers.length > 0 ? 'negative' : 'positive';
+    isNegatedCause || hasDelayOrDenial ? 'negative' : 'positive';
 
   return {
     rawText: rawText.trim(),
@@ -288,9 +278,6 @@ export function parseQuestionToFact(
   };
 }
 
-// ============================================================================
-// STEP 1 — CONSTRAINT SELECTION (Filter L1-L8 via each constraint's `explains`)
-// ============================================================================
 export function selectCandidateConstraints(fact: ParsedFact): ConstraintId[] {
   const selected: ConstraintId[] = [];
   const s = fact.signals;
@@ -304,8 +291,6 @@ export function selectCandidateConstraints(fact: ParsedFact): ConstraintId[] {
   if (s.involvesDiscretizationOrStop) selected.push('L7');
   if (s.involvesClaimOrLogic) selected.push('L8');
 
-  // Special coherence: if spread + macro compound (e.g. "معاشرے میں خوف افواہ سے کیسے پھیلتا ہے؟"),
-  // keep L3, L5, L6 as the clean macro-cascade candidate set unless explicit energy/burst was asked.
   if (
     fact.scale === 'macro' &&
     s.involvesSpreadOrLink &&
@@ -322,7 +307,6 @@ export function selectCandidateConstraints(fact: ParsedFact): ConstraintId[] {
     return macroFocused;
   }
 
-  // Fallback: if nothing matched structurally, probe L1 (Causality) + L8 (Logic)
   if (selected.length === 0) {
     selected.push('L1', 'L8');
   }
@@ -330,10 +314,6 @@ export function selectCandidateConstraints(fact: ParsedFact): ConstraintId[] {
   return selected;
 }
 
-// ============================================================================
-// STEP 3 — CONSTRAINT SATISFACTION CHECKER
-// Verifies included constraints against `fact`, `requires`, and `violates_if`.
-// ============================================================================
 export function checkConstraintSatisfaction(
   fact: ParsedFact,
   includedIds: ConstraintId[],
@@ -361,7 +341,6 @@ export function checkConstraintSatisfaction(
   const candidateSet = new Set(candidateIds);
   const violations: ConstraintViolation[] = [];
 
-  // (a) Check `requires` completeness for dependencies present in candidate set
   let fullRequiresBonus = 0;
   for (const id of includedIds) {
     const def = CONSTRAINT_BY_ID[id];
@@ -382,7 +361,6 @@ export function checkConstraintSatisfaction(
     }
   }
 
-  // (b) Check every included constraint's `violates_if` predicate
   for (const id of includedIds) {
     const v = evaluateConstraintViolation(id, fact);
     if (v) violations.push(v);
@@ -399,10 +377,8 @@ export function checkConstraintSatisfaction(
     };
   }
 
-  // (c) Score valid branch: depth + requires completeness + scale (Rule C) alignment
   let score = includedIds.length * 25 + fullRequiresBonus;
 
-  // Rule C scale alignment bonus
   if (fact.scale === 'macro' && includedSet.has('L3') && includedSet.has('L5')) {
     score += 30;
   } else if (fact.scale === 'micro' && includedSet.has('L7')) {
@@ -411,7 +387,6 @@ export function checkConstraintSatisfaction(
     score += 25;
   }
 
-  // Rule B opposition balance alignment bonus
   if (fact.polarity === 'negative' && includedSet.has('L7') && includedSet.has('L8')) {
     score += 20;
   }
@@ -426,19 +401,11 @@ export function checkConstraintSatisfaction(
   };
 }
 
-/**
- * Orders a valid constraint set into Causal Derivation Proof Order:
- * Cause (Energy / Induction / Premise) -> Mechanism (Synthesis / Flow / Optics / Logic) -> Effect (Motion / Quanta).
- */
 function orderDerivationPath(ids: ConstraintId[], fact: ParsedFact): ConstraintId[] {
-  // Specific causal ordering respecting physical & social dependency flow:
-  // Thermal/mechanical rupture: L2 (Energy In) -> L6 (Pressure Flow) -> L1 (Reaction/Burst)
-  // Macro social cascade: L3 (Induction) -> L5 (Social Synthesis) -> L6 (Viral Flow)
-  // Emotional regulation: L2 (Energy Surge) -> L6 (Pressure) -> L8 (Logic) -> L7 (Quanta Pause) -> L1 (Balance)
   const priorityMap: Record<ConstraintId, number> =
     fact.scale === 'macro' && ids.includes('L3') && ids.includes('L5')
       ? { L3: 1, L5: 2, L6: 3, L2: 4, L4: 5, L8: 6, L7: 7, L1: 8 }
-      : { L2: 1, L3: 2, L5: 3, L6: 4, L4: 5, L8: 6, L7: 7, L1: 8 };
+      : { L2: 1, L3: 2, L5: 3, L8: 4, L6: 5, L4: 6, L7: 7, L1: 8 };
 
   return [...ids].sort((a, b) => priorityMap[a] - priorityMap[b]);
 }
@@ -453,6 +420,7 @@ function buildDerivationStep(
   const role: ClauseStage =
     stepNumber === 1 ? 'cause' : stepNumber === totalSteps && totalSteps > 1 ? 'effect' : 'mechanism';
 
+  const isNegated = fact.polarity === 'negative';
   const causeLabelUr = fact.hasUnknownCause
     ? `${fact.unknowns[0]} (نامعلوم محرک x)`
     : fact.causeTerm || 'ابتدائی محرک';
@@ -467,10 +435,14 @@ function buildDerivationStep(
     L1: {
       reasonUr: `${fact.subject} میں تبدیلی یا ردِعمل (${fact.predicate}) کی وضاحت کے لیے منتخب ہوا۔`,
       reasonEn: `Selected to explain why ${fact.subject} undergoes change (${fact.predicate}).`,
-      proofUr: fact.hasUnknownCause
+      proofUr: isNegated
+        ? `جب ${fact.subject} کا فطری تقاضا پورا نہیں ہوتا تو توازن بگڑ جاتا ہے اور بے اطمینانی، بداعتمادی یا انتشار کی صورت میں شدید ردِعمل سامنے آتا ہے۔`
+        : fact.hasUnknownCause
         ? `${fact.subject} کی ساخت دباؤ کی مزاحمت کرتی ہے؛ نامعلوم محرک (${fact.unknowns[0]}) کی شدت حد پار کرنے پر ردِعمل ${fact.predicate} کی صورت میں نکلتا ہے۔`
         : `${fact.subject} کا بند ڈھانچہ بڑھتے دباؤ کی مزاحمت کرتا ہے اور حد ٹوٹنے پر مساوی ردِعمل (${fact.predicate}) ظاہر ہوتا ہے۔`,
-      proofEn: fact.hasUnknownCause
+      proofEn: isNegated
+        ? `When ${fact.subject} is withheld or delayed, equilibrium breaks down into unrest, distrust, and systemic counter-reaction.`
+        : fact.hasUnknownCause
         ? `${fact.subject} resists pressure until unknown driver (${fact.unknowns[0]}) exceeds structural inertia, triggering reaction (${fact.predicate}).`
         : `${fact.subject} resists accumulating force until threshold failure produces mechanical reaction (${fact.predicate}).`,
     },
@@ -507,14 +479,16 @@ function buildDerivationStep(
     L6: {
       reasonUr: `زیادہ دباؤ یا ارتکاز (High) سے کم مزاحمت (Low) کی جانب بہاؤ کی وضاحت کے لیے منتخب ہوا۔`,
       reasonEn: `Selected to explain gradient direction from high concentration/pressure to low.`,
-      proofUr:
-        fact.scale === 'macro'
-          ? `غیر یقینی یا معلوماتی خلا کی وجہ سے ${fact.subject} زیادہ ارتکاز سے کم مزاحمت کی طرف تیز دباؤ کے ساتھ پھیلتا ہے۔`
-          : `توانائی اندرونی مادے کو پھیلاتی ہے جس سے دباؤ زیادہ (High) سے کم (Low) کی سمت باہر نکلنے کا راستہ تلاش کرتا ہے۔`,
-      proofEn:
-        fact.scale === 'macro'
-          ? `Uncertainty gradients drive ${fact.subject} rapidly from high concentration toward unfilled gaps (high -> low).`
-          : `Energized internal medium expands, creating a steep high-to-low pressure gradient pushing outward.`,
+      proofUr: isNegated
+        ? `${fact.subject} میں رکاوٹ یا تاخیر کے باعث فطری بہاؤ رک جاتا ہے اور اندرونی بے چینی و دباؤ مسلسل جمع ہونے لگتا ہے۔`
+        : fact.scale === 'macro'
+        ? `غیر یقینی یا معلوماتی خلا کی وجہ سے ${fact.subject} زیادہ ارتکاز سے کم مزاحمت کی طرف تیز دباؤ کے ساتھ پھیلتا ہے۔`
+        : `توانائی اندرونی مادے کو پھیلاتی ہے جس سے دباؤ زیادہ (High) سے کم (Low) کی سمت باہر نکلنے کا راستہ تلاش کرتا ہے۔`,
+      proofEn: isNegated
+        ? `Obstruction or delay in ${fact.subject} blocks natural release, causing tension and frustration to accumulate.`
+        : fact.scale === 'macro'
+        ? `Uncertainty gradients drive ${fact.subject} rapidly from high concentration toward unfilled gaps (high -> low).`
+        : `Energized internal medium expands, creating a steep high-to-low pressure gradient pushing outward.`,
     },
     L7: {
       reasonUr: `مسلسل بہاؤ یا رفتار کو چھوٹے وقفوں اور حدود میں تقسیم کرنے کے لیے منتخب ہوا۔`,
@@ -525,8 +499,12 @@ function buildDerivationStep(
     L8: {
       reasonUr: `دعوے، شرط یا ردِعمل کی منطقی جانچ (Verifiable XOR Falsifiable) کے لیے منتخب ہوا۔`,
       reasonEn: `Selected to audit logical validity and binary truth conditions.`,
-      proofUr: `ثنائی منطقی معیار کے ذریعے سبب اور ممکنہ نتیجے کی تصدیق کی جاتی ہے تاکہ غیر مصدقہ ردِعمل رُک سکے۔`,
-      proofEn: `Binary verification audits cause-effect validity before an unverified impulse propagates.`,
+      proofUr: isNegated
+        ? `منطقی و اخلاقی معیار کے مطابق حق کی ادائیگی لازمی شرط ہے؛ جب اس شرط کی نفی ہوتی ہے تو نظام کا توازن متاثر ہوتا ہے۔`
+        : `ثنائی منطقی معیار کے ذریعے سبب اور ممکنہ نتیجے کی تصدیق کی جاتی ہے تاکہ غیر مصدقہ ردِعمل رُک سکے۔`,
+      proofEn: isNegated
+        ? `Logical balance requires timely fulfillment of rights; denying or delaying this condition disrupts systemic equilibrium.`
+        : `Binary verification audits cause-effect validity before an unverified impulse propagates.`,
     },
   };
 
@@ -549,17 +527,11 @@ function buildDerivationStep(
   };
 }
 
-// ============================================================================
-// STEP 2, 4, 5 — BITWISE BACKTRACKING SEARCH ENGINE
-// Explores INCLUDE(1) / EXCLUDE(0) over candidate constraints, checks all
-// violations globally, ranks valid branches, and emits Derivation Path OR Violation.
-// ============================================================================
 export function searchConstraintDerivation(fact: ParsedFact): ConstraintSearchResult {
   const candidateIds = selectCandidateConstraints(fact);
   const searchTree: SearchBranchRecord[] = [];
   let branchCounter = 1;
 
-  // Global violation audit across all 8 constraints first (so Verify Mode is always built-in!)
   const globalViolations: ConstraintViolation[] = [];
   for (const def of CONSTRAINT_LAWS) {
     const v = evaluateConstraintViolation(def.id, fact);
@@ -573,7 +545,6 @@ export function searchConstraintDerivation(fact: ParsedFact): ConstraintSearchRe
     score: number;
   }> = [];
 
-  // True recursive Bitwise Backtracking over candidate constraints (try 1 = INCLUDE, 0 = EXCLUDE)
   function backtrack(level: number, chosen: ConstraintId[], currentMask: number): void {
     if (level === candidateIds.length) {
       const check = checkConstraintSatisfaction(fact, chosen, candidateIds);
@@ -610,17 +581,12 @@ export function searchConstraintDerivation(fact: ParsedFact): ConstraintSearchRe
     const id = candidateIds[level];
     const bitMask = CONSTRAINT_BY_ID[id].mask;
 
-    // Branch 1: INCLUDE (1)
     backtrack(level + 1, [...chosen, id], (currentMask | bitMask) & 0xff);
-
-    // Branch 0: EXCLUDE (0)
     backtrack(level + 1, chosen, currentMask);
   }
 
   backtrack(0, [], 0);
 
-  // If any physical/logical constraint is globally violated (e.g. Test 3 or Test 5),
-  // flag violation clearly instead of hallucinating a valid derivation!
   const isImpossible = globalViolations.some((v) => v.isImpossible);
   if (globalViolations.length > 0) {
     const violatedMask = globalViolations.reduce(
@@ -644,7 +610,6 @@ export function searchConstraintDerivation(fact: ParsedFact): ConstraintSearchRe
     };
   }
 
-  // Rank valid branches: highest score -> deepest chain -> most complete requires
   validBranches.sort((a, b) => b.score - a.score || b.includedIds.length - a.includedIds.length);
   const winner = validBranches[0];
 
@@ -665,11 +630,9 @@ export function searchConstraintDerivation(fact: ParsedFact): ConstraintSearchRe
     };
   }
 
-  // Mark winning branch in search tree for Search Tree Viewer
   const winRecord = searchTree.find((b) => b.branchId === winner.branchId);
   if (winRecord) winRecord.status = 'winner';
 
-  // Order winning branch into causal proof sequence (e.g. L2 -> L6 -> L1 or L3 -> L5 -> L6)
   const orderedIds = orderDerivationPath(winner.includedIds, fact);
   const derivationPath: DerivationStep[] = orderedIds.map((id, idx) =>
     buildDerivationStep(id, idx + 1, orderedIds.length, fact)
@@ -691,11 +654,6 @@ export function searchConstraintDerivation(fact: ParsedFact): ConstraintSearchRe
   };
 }
 
-// ============================================================================
-// STEP 6 BRIDGE — DERIVATION PATH -> PART 3 NARRATIVE WEAVER
-// Ensures Part 3 narrates from the SEARCHED Derivation Path (never hallucinating
-// when a constraint is violated, and gracefully narrating unknown causes like زرقون).
-// ============================================================================
 export function bridgeDerivationToNarrative(
   searchResult: ConstraintSearchResult,
   baseNarrative: NarrativeWeave,
@@ -704,8 +662,6 @@ export function bridgeDerivationToNarrative(
 ): NarrativeWeave {
   const { fact, violations, derivationPath, isImpossible, unknownCauseFlag } = searchResult;
 
-  // CASE A: Constraint Violation / Impossible Question (e.g., Test 3 or Test 5)
-  // Do NOT hallucinate a positive narrative — weave a clear, thoughtful refutation!
   if (violations.length > 0) {
     const primaryV = violations[0];
     const badges: WovenLawBadge[] = violations.map((v) => {
@@ -770,8 +726,6 @@ export function bridgeDerivationToNarrative(
     };
   }
 
-  // CASE B: Unknown Cause (Al-Khwarizmi Test — e.g. "زرقون میں ٹائر کیوں پھٹتا ہے؟")
-  // Keep full logical derivation for the known subject (ٹائر) while cleanly flagging unknown cause x!
   if (unknownCauseFlag && derivationPath.length > 0) {
     const stages: WovenNarrativeStage[] = derivationPath.map((step, i) => {
       const law = FUNDAMENTAL_LAWS[step.bitIndex];
@@ -781,7 +735,6 @@ export function bridgeDerivationToNarrative(
       let paragraphUr = step.proofUr;
       let paragraphEn = step.proofEn;
 
-      // Enrich with Part 3 container properties for ٹائر or any known container
       if (fact.containerTerm === 'ٹائر' && step.constraintId === 'L2') {
         paragraphUr = `اگرچہ ${unknownCauseFlag} لغت میں نامعلوم محرک (x) ہے، لیکن ٹائر پھٹنے کے لیے قانونِ بقائے توانائی لازم قرار دیتا ہے کہ ${unknownCauseFlag} ٹائر کے اندر حرارتی یا میکانیکی توانائی منتقل کر رہا ہو۔`;
         paragraphEn = `Although ${unknownCauseFlag} is an unknown driver (x), energy conservation requires that ${unknownCauseFlag} transfers thermal or mechanical energy into the trapped air inside the tire.`;
@@ -835,8 +788,6 @@ export function bridgeDerivationToNarrative(
     };
   }
 
-  // CASE C: Valid Derived Path -> If zero dictionary matches, weave directly from derivationPath;
-  // otherwise keep Part 3's rich woven narrative and stamp the searched derivation path into the summary.
   if (derivationPath.length > 0) {
     const pathStr = derivationPath.map((s) => s.constraintId).join(' → ');
 
