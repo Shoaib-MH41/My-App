@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
+  Database,
   GitBranch,
   Info,
   PlusCircle,
@@ -49,6 +50,7 @@ import type {
 interface OutputCardsProps {
   result: AnalysisResult;
   lang: Language;
+  atomsLoadedCount?: number;
   onToggleBit: (bitIndex: LawIndex) => void;
   onApplyCounterBalance: (mask: number) => void;
   onConfirmUnknownWord: (
@@ -70,6 +72,7 @@ const FICTIONAL_TEST_NOUN_TOOLTIPS: Readonly<Record<string, string>> = {
 export const OutputCards: React.FC<OutputCardsProps> = ({
   result,
   lang,
+  atomsLoadedCount = 0,
   onToggleBit,
   onApplyCounterBalance,
   onConfirmUnknownWord,
@@ -162,6 +165,89 @@ export const OutputCards: React.FC<OutputCardsProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* EXTERNAL ATOMS (atoms.json) & 4-STEP LOOKUP FALLBACK CHAIN CARD */}
+      {result.atomsLookup && result.atomsLookup.resolutions.length > 0 && (() => {
+        const activeCount = atomsLoadedCount || result.atomsLookup.atomsLoadedCount;
+        const hasStep1OrStep4 = result.atomsLookup.resolutions.some(
+          (r) => r.step === 1 || r.step === 3 || r.step === 4
+        );
+        if (!hasStep1OrStep4 && activeCount === 0) return null;
+
+        return (
+          <article
+            dir={lang === 'ur' ? 'rtl' : 'ltr'}
+            className="circuit-panel rounded-xl p-4 sm:p-5 border-slate-700/80 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/80">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-cyan-400 shrink-0" />
+                <h3 className="text-sm sm:text-base font-semibold text-slate-100">
+                  {lang === 'ur'
+                    ? '4-مرحلہ علمی تلاش (atoms.json ← لغت ← حروف/معکوس ← x)'
+                    : '4-Step Knowledge Lookup (atoms.json -> Dictionary -> Part 7.5/8.2 -> x)'}
+                </h3>
+              </div>
+              <span
+                dir="ltr"
+                className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#070B12] border border-cyan-500/35 text-cyan-300"
+              >
+                atomsLoadedCount: {activeCount}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {result.atomsLookup.resolutions.map((item, idx) => (
+                <div
+                  key={`${item.term}-${item.step}-${idx}`}
+                  className={`rounded-lg border p-3 text-xs space-y-1.5 ${
+                    item.step === 1
+                      ? 'bg-emerald-950/15 border-emerald-500/40'
+                      : item.step === 4
+                      ? 'bg-amber-950/20 border-amber-500/45'
+                      : item.step === 3
+                      ? 'bg-cyan-950/15 border-cyan-500/40'
+                      : 'bg-[#070B12] border-slate-800'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-slate-100">
+                        {item.isStaticFactUnknownX ? `x = ${item.term}` : item.term}
+                      </span>
+                      {item.atomType && (
+                        <span
+                          dir="ltr"
+                          className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[#0D1420] border border-slate-700 text-slate-300"
+                        >
+                          {item.atomType}
+                        </span>
+                      )}
+                    </div>
+                    <div dir="ltr" className="flex items-center gap-1.5 font-mono text-[11px]">
+                      <span className="text-cyan-300 font-bold">{item.law}</span>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-amber-300">{item.vecHex16}</span>
+                    </div>
+                  </div>
+
+                  <div className="text-[11px] font-medium text-slate-400">
+                    {lang === 'ur' ? item.sourceLabelUr : item.sourceLabelEn}
+                  </div>
+
+                  <p className="text-slate-200 leading-relaxed">{item.defUr}</p>
+
+                  {item.isStaticFactUnknownX && (
+                    <div className="pt-1.5 mt-1 border-t border-amber-500/25 text-[11px] text-amber-200/95 leading-relaxed">
+                      {lang === 'ur' ? item.staticFactNoteUr : item.staticFactNoteEn}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </article>
+        );
+      })()}
+
       {/* PART 7F.4 — CONDITIONAL "X کیا ہے؟" DEDICATED DEFINITION CARD */}
       {result.zeroDictionary?.whatIsQuery && (() => {
         const wq = result.zeroDictionary.whatIsQuery;

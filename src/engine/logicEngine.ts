@@ -30,6 +30,12 @@ import {
 } from './zeroDictionaryEngine';
 import { deduceZeroNounObjects } from './reverseDeductionEngine';
 import {
+  getResolvedAtomComponentWords,
+  normalizeAtomToken,
+  parseAtomLawDigits,
+  resolveQueryWithAtomsFallback,
+} from './atomsRegistry';
+import {
   parseQuestionToFact,
   searchConstraintDerivation,
 } from './constraintSolver';
@@ -42,6 +48,7 @@ import { resolveSemanticProfile } from './semanticProfiles';
 import type {
   AnalysisMode,
   AnalysisResult,
+  AtomsMap,
   BitwiseTraceStep,
   ClauseStage,
   CombinedSignatureState,
@@ -1316,9 +1323,10 @@ export function analyzeQuery(
   inputText: string,
   dictionary: DictionaryEntry[],
   mode: AnalysisMode = 'analyze',
-  options?: { zeroDictionaryMode?: boolean }
+  options?: { zeroDictionaryMode?: boolean; atoms?: AtomsMap }
 ): AnalysisResult {
   const zeroDictionaryMode = Boolean(options?.zeroDictionaryMode);
+  const externalAtoms = options?.atoms;
   // STEP 1: Tokenizer
   const { tokens, isRtlInput, hasCausePhrase, hasEffectPhrase } = tokenizeInput(inputText);
 
@@ -1332,9 +1340,26 @@ export function analyzeQuery(
     macroHits,
   } = lookupAndMorphology(tokens, dictionary, hasCausePhrase, hasEffectPhrase);
 
+  // Mark component words of matched atoms.json terms (e.g., "بلیک" & "ہول" in "بلیک ہول",
+  // "ماؤنٹ" & "ایورسٹ" in "ماؤنٹ ایورسٹ") as resolved so they are never treated as unknown `x`.
+  // Only touches tokens that were 'unknown'; dictionary 'root' tokens and all engine math remain untouched.
+  const resolvedAtomWords = getResolvedAtomComponentWords(inputText, externalAtoms);
+  const resolvedMatchedTokens =
+    resolvedAtomWords.size > 0
+      ? matchedTokens.map((tok) =>
+          tok.kind === 'unknown' && resolvedAtomWords.has(normalizeAtomToken(tok.normalized))
+            ? { ...tok, kind: 'atom' as const }
+            : tok
+        )
+      : matchedTokens;
+  const resolvedUnknownDeductions =
+    resolvedAtomWords.size > 0
+      ? unknownDeductions.filter((u) => !resolvedAtomWords.has(normalizeAtomToken(u.word)))
+      : unknownDeductions;
+
   // STEP 3: Signature Combination (OR / XOR / NOT + Role Preservation)
   const combined = combineSignatures(
-    matchedTokens,
+    resolvedMatchedTokens,
     microHits,
     macroHits,
     scaleTriggers,
@@ -1342,12 +1367,12 @@ export function analyzeQuery(
   );
 
   // STEP 4: Chained Inference Chain Generator (Cause -> Mechanism -> Effect)
-  const inferenceChain = generateInferenceChain(combined, matchedTokens);
+  const inferenceChain = generateInferenceChain(combined, resolvedMatchedTokens);
 
   // PART 4: Constraint-Based Symbolic Reasoning & Backtracking Search Engine
   const parsedFact = parseQuestionToFact(
     inputText,
-    matchedTokens,
+    resolvedMatchedTokens,
     combined.scale,
     combined.negationTriggers
   );
@@ -1365,15 +1390,37 @@ export function analyzeQuery(
     inputText,
     parsedFact,
     constraintSearch.derivationPath,
-    matchedTokens,
+    resolvedMatchedTokens,
     zeroDictionary,
     dictionary
   );
 
-  // If zero dictionary tokens matched (pure out-of-vocabulary query), allow Part 7 Zero-Dictionary
-  // law mask (when enabled) or derived constraint mask to drive the 8-bit register
+  // EXTERNAL ATOMS KNOWLEDGE BASE & 4-STEP FALLBACK CHAIN (Strictly Additive)
+  const atomsLookup = resolveQueryWithAtomsFallback(
+    inputText,
+    externalAtoms,
+    dictionary,
+    reverseDeduction
+  );
+
+  // If zero dictionary tokens matched (pure out-of-vocabulary query), allow Step 1 atoms.json
+  // law mask, Part 7 Zero-Dictionary law mask (when enabled), or derived constraint mask to drive the 8-bit register
   let effectiveMask =
     combined.activeMask !== 0 ? combined.activeMask : constraintSearch.derivedMask;
+  if (combined.activeMask === 0 && atomsLookup) {
+    const step1Atoms = atomsLookup.resolutions.filter((r) => r.step === 1);
+    if (step1Atoms.length > 0) {
+      let atomMask = 0;
+      for (const a of step1Atoms) {
+        for (const lawDigit of parseAtomLawDigits(a.law)) {
+          atomMask |= FUNDAMENTAL_LAWS[lawDigit - 1].mask;
+        }
+      }
+      if (atomMask !== 0) {
+        effectiveMask = atomMask & 0xff;
+      }
+    }
+  }
   if (
     combined.activeMask === 0 &&
     zeroDictionaryMode &&
@@ -1406,7 +1453,7 @@ export function analyzeQuery(
 
   // PART 4F: Path-Driven Narrative Realignment Bridge
   // Passes ONLY (fact, derivationPath, wordProperties) — dictionary signatures are stripped.
-  const wordProperties = extractWordProperties(matchedTokens);
+  const wordProperties = extractWordProperties(resolvedMatchedTokens);
   const narrative = weaveFromDerivationPath(
     parsedFact,
     constraintSearch.derivationPath,
@@ -1493,12 +1540,12 @@ export function analyzeQuery(
   }
 
   // When Zero-Dictionary Mode is ON, unknown words resolve to L1-L8 so 'x' fallback is suppressed
-  const finalUnknownDeductions = zeroDictionaryMode ? [] : unknownDeductions;
+  const finalUnknownDeductions = zeroDictionaryMode ? [] : resolvedUnknownDeductions;
 
   // STEP 6: Verify Mode (Part 2 checks + Part 4 Constraint Violations unified)
   let verification: VerificationReport | undefined;
   if (mode === 'verify') {
-    const baseVerification = verifyLogicBalance(inputText, matchedTokens, effectiveCombined);
+    const baseVerification = verifyLogicBalance(inputText, resolvedMatchedTokens, effectiveCombined);
     const mergedIssues: FallacyIssue[] = [...baseVerification.issues];
 
     for (const cv of constraintSearch.violations) {
@@ -1587,7 +1634,7 @@ export function analyzeQuery(
     polarity: combined.polarity,
     negationTriggers: combined.negationTriggers,
     bitwiseTrace: combined.bitwiseTrace,
-    matchedTokens,
+    matchedTokens: resolvedMatchedTokens,
     inferenceChain,
     narrative,
     constraintSearch,
@@ -1595,6 +1642,7 @@ export function analyzeQuery(
     numericEquation,
     zeroDictionary,
     reverseDeduction,
+    atomsLookup,
     oppositions: combined.oppositions,
     emergent: combined.emergent,
     counterBalance,

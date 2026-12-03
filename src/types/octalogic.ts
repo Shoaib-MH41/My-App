@@ -96,6 +96,7 @@ export interface MatchedToken {
     | 'negation'
     | 'scale_micro'
     | 'scale_macro'
+    | 'atom'
     | 'unknown'
     | 'stopword';
   negated?: boolean;
@@ -783,6 +784,43 @@ export interface ReverseDeductionReport {
   summaryEn: string;
 }
 
+// ============================================================================
+// EXTERNAL ATOMS KNOWLEDGE BASE (public/atoms.json) & 4-STEP FALLBACK CHAIN
+// ============================================================================
+
+export type AtomType = 'object' | 'fact' | 'concept';
+
+export interface AtomEntry {
+  type: AtomType;
+  law: string; // single law e.g. "L5" or multi-law e.g. "L3+L4+L5+L6"
+  vec: string; // 16-bit hex e.g. "0xF002"
+  def: string; // one-line Urdu structural definition
+}
+
+export type AtomsMap = Record<string, AtomEntry>;
+
+export type AtomLookupStep = 1 | 2 | 3 | 4;
+
+export interface AtomResolutionItem {
+  term: string;
+  step: AtomLookupStep;
+  sourceLabelUr: string;
+  sourceLabelEn: string;
+  law: string;
+  lawNameUr: string;
+  vecHex16: string;
+  defUr: string;
+  atomType?: AtomType;
+  isStaticFactUnknownX: boolean;
+  staticFactNoteUr?: string;
+  staticFactNoteEn?: string;
+}
+
+export interface AtomsLookupReport {
+  atomsLoadedCount: number;
+  resolutions: AtomResolutionItem[];
+}
+
 export interface AnalysisResult {
   mode: AnalysisMode;
   inputText: string;
@@ -805,6 +843,7 @@ export interface AnalysisResult {
   numericEquation?: NumericSentenceEquation;
   zeroDictionary?: ZeroDictionaryReport;
   reverseDeduction?: ReverseDeductionReport;
+  atomsLookup?: AtomsLookupReport;
   oppositions: OppositionResolution[];
   emergent: EmergentCollective;
   counterBalance: CounterBalanceSolution;

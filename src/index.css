@@ -41,6 +41,15 @@
   box-shadow: 0 0 14px rgba(245, 158, 11, 0.22), inset 0 1px 0 rgba(252, 211, 77, 0.2);
 }
 
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
