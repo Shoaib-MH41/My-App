@@ -61,7 +61,7 @@ function ensureSingleIndefiniteUr(propertyUr: string): string {
 function hasNegationOrDelay(fact: ParsedFact, wordProperties: WordPropertyEntry[]): boolean {
   const delayKeywords = ['تاخیر', 'نہ', 'نہیں', 'بغیر', 'کمی', 'محرومی', 'رکاوٹ', 'ناانصافی', 'delay', 'without', 'lack', 'denied', 'no ', 'not '];
   const combinedText = [
-    fact.rawQuery || '',
+    fact.rawText || '',
     fact.subject || '',
     fact.cause || '',
     fact.effect || '',
